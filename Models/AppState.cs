@@ -74,6 +74,7 @@ public sealed class SettingsModel
     // Desk pet: replaces the collapsed "page edge" tab with the 可露希尔 spine animation.
     // Its position is independent from the panel, so it needs its own saved spot.
     public bool PetEnabled { get; set; }
+    public bool PetMusicEnabled { get; set; }
     public bool PetHasPosition { get; set; }
     public double PetLeft { get; set; }
     public double PetTop { get; set; }

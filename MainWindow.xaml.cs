@@ -86,6 +86,10 @@ public partial class MainWindow : Window
     private AssistantWindow? _assistantWindow;
     private PetWindow? _petWindow;
     private ReminderWindow? _reminderWindow;
+    private readonly MusicPlaybackService _musicPlayback = new();
+    private DispatcherTimer? _musicWatchTimer;
+    private bool _musicWatchBusy;
+    private bool _musicPlaying;
     private DispatcherTimer? _scheduleScanTimer;
     private DispatcherTimer? _reminderTimer;
 
@@ -279,6 +283,7 @@ public partial class MainWindow : Window
         _trayStartupTimer?.Stop();
         _scheduleScanTimer?.Stop();
         _reminderTimer?.Stop();
+        StopMusicWatcher();
         _assistantWindow?.Close();
         _assistantWindow = null;
         _petWindow?.Close();
@@ -1843,6 +1848,7 @@ public partial class MainWindow : Window
             ThemeClassicRadio.IsChecked = settings.Theme == AppTheme.Classic;
             ThemeClosureRadio.IsChecked = settings.Theme == AppTheme.ClosureTerminal;
             PetSwitch.IsChecked = settings.PetEnabled;
+            PetMusicSwitch.IsChecked = settings.PetMusicEnabled;
             PanelOpacitySlider.Value = Math.Clamp(settings.PanelOpacity * 100, PanelOpacitySlider.Minimum, PanelOpacitySlider.Maximum);
             PanelOpacityValue.Text = $"{PanelOpacitySlider.Value:0}%";
             ImageOpacitySlider.Value = Math.Clamp(settings.BackgroundImageOpacity * 100, ImageOpacitySlider.Minimum, ImageOpacitySlider.Maximum);
@@ -2196,7 +2202,8 @@ public partial class MainWindow : Window
         _toastTimer.Stop();
         SaveNow();
         HideAssistant();
-        HidePet();
+        if (_state.Settings.PetEnabled)
+            ShowPet();
         _hiddenToTray = true;
         Hide();
     }
@@ -3081,6 +3088,17 @@ public partial class MainWindow : Window
         QueueSave();
     }
 
+    private void PetMusicSwitch_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_uiUpdating) return;
+        var enabled = PetMusicSwitch.IsChecked == true;
+        if (_state.Settings.PetMusicEnabled == enabled) return;
+
+        _state.Settings.PetMusicEnabled = enabled;
+        UpdateMusicWatcher();
+        QueueSave();
+    }
+
     private void ApplyPetEnabled(bool enabled)
     {
         if (enabled)
@@ -3103,6 +3121,8 @@ public partial class MainWindow : Window
                 CollapsedTab.RenderTransform = null;
             }
         }
+
+        UpdateMusicWatcher();
     }
 
     private void ShowPet()
@@ -3136,11 +3156,72 @@ public partial class MainWindow : Window
             _state.Settings.PetLeft = _petWindow.Left;
             _state.Settings.PetTop = _petWindow.Top;
         }
+
+        UpdateMusicWatcher();
     }
 
     private void HidePet()
     {
         _petWindow?.Hide();
+        UpdateMusicWatcher();
+    }
+
+    /// <summary>
+    /// The music watcher is only active while the pet is enabled, visible and
+    /// the optional music-reactive switch is on. Polling is intentionally
+    /// coarse: GSMTC is cheap, and a wrong state only affects an idle animation.
+    /// </summary>
+    private void UpdateMusicWatcher()
+    {
+        if (_previewMode || _closing || !_state.Settings.PetEnabled ||
+            !_state.Settings.PetMusicEnabled || _petWindow?.IsVisible != true)
+        {
+            _musicWatchTimer?.Stop();
+            if (_musicPlaying)
+            {
+                _musicPlaying = false;
+                _petWindow?.SetMusicMode(false);
+            }
+            return;
+        }
+
+        if (_musicWatchTimer == null)
+        {
+            _musicWatchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1400) };
+            _musicWatchTimer.Tick += MusicWatchTimer_Tick;
+        }
+        if (!_musicWatchTimer.IsEnabled)
+            _musicWatchTimer.Start();
+    }
+
+    private async void MusicWatchTimer_Tick(object? sender, EventArgs e)
+    {
+        if (_musicWatchBusy || _petWindow == null) return;
+        _musicWatchBusy = true;
+        try
+        {
+            var playing = await _musicPlayback.IsMusicPlayingAsync();
+            if (playing != _musicPlaying)
+            {
+                _musicPlaying = playing;
+                _petWindow.SetMusicMode(playing);
+            }
+        }
+        catch (Exception ex)
+        {
+            StateStore.Log("音乐播放检测失败: " + ex.Message);
+        }
+        finally
+        {
+            _musicWatchBusy = false;
+        }
+    }
+
+    private void StopMusicWatcher()
+    {
+        _musicWatchTimer?.Stop();
+        _musicPlaying = false;
+        _petWindow?.SetMusicMode(false);
     }
 
     private void OnPetMoved()

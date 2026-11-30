@@ -588,6 +588,13 @@
                                 </Grid>
                                 <TextBlock Text="桌宠单独站在桌面上，可以拖动；点一下就会展开便签板。打开面板时桌宠不会消失。"
                                            Style="{StaticResource SettingsCaption}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                <Grid Height="30" Margin="0,4,0,0">
+                                    <TextBlock Text="音乐播放时持续播放 Special A" Style="{StaticResource SettingsLabel}" />
+                                    <CheckBox x:Name="PetMusicSwitch" Style="{StaticResource SwitchStyle}" HorizontalAlignment="Right"
+                                              VerticalAlignment="Center" Checked="PetMusicSwitch_Changed" Unchecked="PetMusicSwitch_Changed" />
+                                </Grid>
+                                <TextBlock Text="识别网易云、QQ音乐、酷狗、酷我、Spotify 等正在播放的媒体会话；停止播放后回到 Idle。"
+                                           Style="{StaticResource SettingsCaption}" TextWrapping="Wrap" Margin="0,4,0,0" />
                                 <Border Style="{StaticResource SettingsDivider}" />
 
                                 <TextBlock x:Name="AiSettingsTitle" Text="AI 助手" Style="{StaticResource SettingsSectionTitle}" />

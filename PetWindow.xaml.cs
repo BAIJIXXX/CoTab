@@ -37,6 +37,7 @@ public partial class PetWindow : Window
     private byte[][]? _idleFrames;
     private byte[][]? _frames;
     private PetAnimation? _current;
+    private bool _musicMode;
     private CancellationTokenSource? _pendingLoad;
     private WriteableBitmap? _surface;
     private Int32Rect _frameRect;
@@ -67,6 +68,33 @@ public partial class PetWindow : Window
 
     public bool HasAnimation => _idleFrames != null;
 
+    public string? CurrentAnimationName => _current?.Name;
+
+    public bool IsMusicLooping => _musicMode && _current?.Name == "Special_A" && _current.Loop;
+
+    /// <summary>
+    /// Optional music-reactive pose. While enabled the pet keeps Special_A
+    /// looping and ignores the random variety timer; disabling returns to Idle
+    /// once the current transition animation (if any) finishes.
+    /// </summary>
+    public void SetMusicMode(bool active)
+    {
+        if (_musicMode == active) return;
+        _musicMode = active;
+
+        if (active)
+        {
+            _variety.Stop();
+            if (IsVisible) _ = PlayLoopingAsync("Special_A");
+        }
+        else if (IsVisible)
+        {
+            if (_current?.Name == "Special_A")
+                _ = PlayFirstAsync("Idle", "Idle");
+            ScheduleVariety();
+        }
+    }
+
     private void Window_Loaded(object sender, RoutedEventArgs e)
     {
         if (!HasAnimation)
@@ -78,6 +106,7 @@ public partial class PetWindow : Window
         RestorePosition();
         StartPlayback(_idle!, _idleFrames!);
         HookRendering();
+        if (_musicMode) _ = PlayLoopingAsync("Special_A");
     }
 
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
@@ -88,8 +117,15 @@ public partial class PetWindow : Window
     /// <summary>Stop consuming composition frames while the pet is hidden (tray / disabled).</summary>
     private void Window_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        if (IsVisible) HookRendering();
-        else UnhookRendering();
+        if (IsVisible)
+        {
+            HookRendering();
+            if (_musicMode) _ = PlayLoopingAsync("Special_A");
+        }
+        else
+        {
+            UnhookRendering();
+        }
     }
 
     private void HookRendering()
@@ -282,6 +318,45 @@ public partial class PetWindow : Window
         }
     }
 
+    private async Task PlayLoopingAsync(params string[] names)
+    {
+        _pendingLoad?.Cancel();
+        using var pending = new CancellationTokenSource();
+        _pendingLoad = pending;
+        try
+        {
+            foreach (var name in names)
+            {
+                var animation = FindAnimation(name);
+                if (animation == null) continue;
+
+                var frames = await Task.Run(() => DecodeFrames(animation, _frameRect, pending.Token), pending.Token);
+                if (frames == null) continue;
+
+                pending.Token.ThrowIfCancellationRequested();
+                var loop = new PetAnimation
+                {
+                    Name = animation.Name,
+                    Fps = animation.Fps,
+                    Loop = true,
+                    Frames = animation.Frames,
+                    Dir = animation.Dir,
+                    Sheet = animation.Sheet
+                };
+                StartPlayback(loop, frames);
+                return;
+            }
+        }
+        catch (OperationCanceledException) when (pending.IsCancellationRequested)
+        {
+            // A newer request or a hidden window superseded this load.
+        }
+        finally
+        {
+            if (_pendingLoad == pending) _pendingLoad = null;
+        }
+    }
+
     private void StartPlayback(PetAnimation animation, byte[][] frames)
     {
         _current = animation;
@@ -303,6 +378,16 @@ public partial class PetWindow : Window
         var elapsedFrames = (time - _playStart.Value).TotalSeconds * _current.Fps;
         if (!_current.Loop && elapsedFrames >= _frames.Length)
         {
+            if (_musicMode)
+            {
+                // A click/variety one-shot finished while music is still playing;
+                // go back to the music pose. Clear _current so the rendering
+                // callback does not queue the same reload on every frame.
+                _current = null;
+                _ = PlayLoopingAsync("Special_A");
+                return;
+            }
+
             StartPlayback(_idle!, _idleFrames!);
             _playStart = time;
             elapsedFrames = 0;
@@ -332,7 +417,7 @@ public partial class PetWindow : Window
     private void Variety_Tick(object? sender, EventArgs e)
     {
         ScheduleVariety();
-        if (_current != _idle || _pendingLoad != null) return;
+        if (_musicMode || _current != _idle || _pendingLoad != null) return;
 
         string[] pool = { "Talk", "Happy", "Special_A", "Special_B" };
         _ = PlayFirstAsync(pool[_random.Next(pool.Length)]);
