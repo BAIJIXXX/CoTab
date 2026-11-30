@@ -1,6 +1,8 @@
+using System.Reflection;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using CoTab.Helpers;
 using CoTab.Models;
@@ -155,29 +157,23 @@ public partial class MainWindow
         AiPageHint.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         if (!visible) return;
 
-        var settings = _state.Settings;
-        var panel = ColorUtil.Parse(settings.PanelColor, Colors.White);
-        var accent = ColorUtil.Parse(settings.AiAccentColor, Color.FromRgb(255, 214, 107));
-        var ink = ColorUtil.Parse(settings.CloseColor, Color.FromRgb(59, 60, 66));
-        var opacity = Math.Clamp(settings.PanelOpacity, 0.18, 1.0);
-        var edge = ColorUtil.WithAlpha(ink, 0.22);
-        var onRight = _assistantWindow?.IsOnRightSide ?? ComputeAiSideIsRight();
+        AiPageEntryImage.Source ??= LoadAiEntryIcon();
+        AiPageHint.ToolTip = $"打开 {_state.Settings.AiAssistantName}";
+    }
 
-        AiPageHint.HorizontalAlignment = onRight ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-        AiPageHint.Margin = onRight
-            ? new Thickness(0, 16, 2, 16)
-            : new Thickness(2, 16, 0, 16);
-        AiPageFront.CornerRadius = onRight
-            ? new CornerRadius(4, 5, 5, 4)
-            : new CornerRadius(5, 4, 4, 5);
-        AiPageAccent.HorizontalAlignment = HorizontalAlignment.Center;
-        AiPageAccent.VerticalAlignment = VerticalAlignment.Center;
-        AiPageAccent.Margin = new Thickness(0);
+    private static ImageSource? LoadAiEntryIcon()
+    {
+        using var stream = Assembly.GetExecutingAssembly()
+            .GetManifestResourceStream("CoTab.AiEntry.png");
+        if (stream == null) return null;
 
-        AiPageFront.Background = ColorUtil.Brush(ColorUtil.WithAlpha(panel, opacity));
-        AiPageFront.BorderBrush = ColorUtil.Brush(edge);
-        AiPageAccent.Background = ColorUtil.Brush(accent);
-        AiPageHint.ToolTip = $"展开 {settings.AiAssistantName}";
+        var image = new BitmapImage();
+        image.BeginInit();
+        image.CacheOption = BitmapCacheOption.OnLoad;
+        image.StreamSource = stream;
+        image.EndInit();
+        image.Freeze();
+        return image;
     }
 
     public bool ProbeAiPageHintHitAt(Point point)
@@ -191,15 +187,11 @@ public partial class MainWindow
         return false;
     }
 
-    private bool ComputeAiSideIsRight()
+    public bool ProbeAiPageHintCenterHit()
     {
-        var work = ScreenUtil.GetWorkAreaDip(this);
-        const double panelInset = 16;
-        const double panelGap = 4;
-        const double shellMargin = 10;
-        const double assistantWidth = 360;
-        var panelRight = Left + Width - panelInset;
-        return panelRight + panelGap - shellMargin + assistantWidth <= work.Right - 4;
+        var center = AiPageHint.TranslatePoint(
+            new Point(AiPageHint.ActualWidth / 2, AiPageHint.ActualHeight / 2), this);
+        return ProbeAiPageHintHitAt(center);
     }
 
     private void AiPageHint_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)

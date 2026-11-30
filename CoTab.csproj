@@ -29,6 +29,7 @@
          not render PNG-compressed 16px entries and the tray icon becomes blank. -->
     <Resource Include="Assets\tray.ico" />
     <EmbeddedResource Include="Assets\assistant-avatar.png" LogicalName="CoTab.AssistantAvatar.png" />
+    <EmbeddedResource Include="Assets\ai-entry.png" LogicalName="CoTab.AiEntry.png" />
   </ItemGroup>
 
   <ItemGroup>

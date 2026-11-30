@@ -770,7 +770,7 @@ public partial class AssistantWindow : Window
         ShowWelcome();
     }
 
-    private static ImageSource? LoadAvatar()
+    public static ImageSource? LoadAvatar()
     {
         using var stream = Assembly.GetExecutingAssembly()
             .GetManifestResourceStream("CoTab.AssistantAvatar.png");
