@@ -458,7 +458,10 @@ public partial class MainWindow : Window
         }
 
         ThemeLayer.Visibility = Visibility.Visible;
-        ThemeLayer.Background = new SolidColorBrush(Color.FromRgb(0x0B, 0x10, 0x20));
+        // The preset writes its dark colour into PanelColor, and PanelBase already
+        // applies PanelOpacity to it. Painting a second opaque layer here would
+        // make the background-opacity slider appear to do nothing.
+        ThemeLayer.Background = null;
 
         if (preset.Scanlines != null)
         {
