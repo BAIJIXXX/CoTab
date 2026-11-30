@@ -1,0 +1,57 @@
+{
+  "source": "ac_s_closur.spine (Arknights 卫戍协议终端主题 “全能的”可露希尔)",
+  "generated": "2026-11-30",
+  "note": "Spine frames sampled in order at 60 fps with fixed camera, full RGBA, and corrected attachment switching.",
+  "canvas": {
+    "width": 400,
+    "height": 342
+  },
+  "anchor": {
+    "x": 0.5,
+    "y": 1.0
+  },
+  "animations": [
+    {
+      "name": "Idle",
+      "fps": 60,
+      "loop": true,
+      "frames": 88,
+      "sheet": "Idle.png"
+    },
+    {
+      "name": "Talk",
+      "fps": 60,
+      "loop": false,
+      "frames": 300,
+      "sheet": "Talk.png"
+    },
+    {
+      "name": "Happy",
+      "fps": 60,
+      "loop": false,
+      "frames": 170,
+      "sheet": "Happy.png"
+    },
+    {
+      "name": "Sad_Idle",
+      "fps": 60,
+      "loop": true,
+      "frames": 128,
+      "sheet": "Sad_Idle.png"
+    },
+    {
+      "name": "Special_A",
+      "fps": 60,
+      "loop": false,
+      "frames": 120,
+      "sheet": "Special_A.png"
+    },
+    {
+      "name": "Special_B",
+      "fps": 60,
+      "loop": false,
+      "frames": 160,
+      "sheet": "Special_B.png"
+    }
+  ]
+}

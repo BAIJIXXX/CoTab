@@ -76,12 +76,15 @@ public partial class MainWindow : Window
     private DockEdge _dockEdge;
     private NoteControl? _pendingDelete;
     private Action? _undoAction;
-    private Forms.NotifyIcon? _trayIcon;
+    private TrayIcon? _trayIcon;
+    private IntPtr _trayWindow;
+    private int _taskbarCreatedMessage;
     private Forms.ContextMenuStrip? _trayMenu;
     private Drawing.Icon? _trayDrawingIcon;
     private DispatcherTimer? _trayStartupTimer;
     private Border? _boardOverlay;
     private AssistantWindow? _assistantWindow;
+    private PetWindow? _petWindow;
     private ReminderWindow? _reminderWindow;
     private DispatcherTimer? _scheduleScanTimer;
     private DispatcherTimer? _reminderTimer;
@@ -176,7 +179,11 @@ public partial class MainWindow : Window
     {
         base.OnSourceInitialized(e);
         if (PresentationSource.FromVisual(this) is HwndSource source)
+        {
+            _trayWindow = source.Handle;
+            _taskbarCreatedMessage = NativeMethods.RegisterWindowMessage("TaskbarCreated");
             source.AddHook(WndProc);
+        }
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -187,6 +194,29 @@ public partial class MainWindow : Window
         {
             handled = true;
             Dispatcher.BeginInvoke(new Action(RestoreFromTray));
+        }
+        else if (_taskbarCreatedMessage != 0 && msg == _taskbarCreatedMessage)
+        {
+            Dispatcher.BeginInvoke(new Action(ScheduleTrayStartup));
+        }
+        else if (msg == TrayIcon.CallbackMessage && _trayIcon?.IsRegistered == true)
+        {
+            handled = true;
+            switch ((int)(lParam.ToInt64() & 0xffff))
+            {
+                case TrayIcon.Selected:
+                case TrayIcon.KeyboardSelected:
+                case TrayIcon.LeftButtonUp:
+                    Dispatcher.BeginInvoke(new Action(ExpandFromTray));
+                    break;
+                case TrayIcon.ContextMenu:
+                    var anchor = TrayIcon.ReadAnchor(wParam);
+                    Dispatcher.BeginInvoke(new Action(() => OpenTrayMenu(anchor)));
+                    break;
+                case TrayIcon.RightButtonUp:
+                    Dispatcher.BeginInvoke(new Action(() => OpenTrayMenu(Forms.Cursor.Position)));
+                    break;
+            }
         }
         return IntPtr.Zero;
     }
@@ -207,12 +237,16 @@ public partial class MainWindow : Window
                 StartupService.RefreshIfEnabled();
         }
 
-        // The board has no taskbar entry, so the tray icon is the always-available
-        // way to bring it back when it is behind other windows. The notification
-        // area can be unavailable for a moment while the shell starts, so add it
-        // now and re-register it once the dispatcher is idle and once more shortly
-        // after startup.
         ScheduleTrayStartup();
+
+        // 主题里自带助手小窗的强调色：启动时如果没有手动改过，就跟着主题走。
+        if (ThemePresets.For(_state.Settings.Theme) is { AiAccentColor: { } themedAccent } &&
+            !_state.Settings.AiAccentCustom &&
+            !string.Equals(_state.Settings.AiAccentColor, themedAccent, StringComparison.OrdinalIgnoreCase))
+        {
+            _state.Settings.AiAccentColor = themedAccent;
+            QueueSave();
+        }
 
         _dockEdge = ScreenUtil.DetectDock(this);
         UpdateEdgeIndicator();
@@ -224,6 +258,11 @@ public partial class MainWindow : Window
         AnimateVisibleNotesIn();
 
         StartAiServices();
+
+        // The pet replaces the collapsed page edge, so it only appears once the
+        // board itself is up. It keeps its own saved position afterwards.
+        if (_state.Settings.PetEnabled)
+            ShowPet();
     }
 
     private void Window_Closing(object? sender, CancelEventArgs e)
@@ -242,6 +281,8 @@ public partial class MainWindow : Window
         _reminderTimer?.Stop();
         _assistantWindow?.Close();
         _assistantWindow = null;
+        _petWindow?.Close();
+        _petWindow = null;
         _reminderWindow?.Close();
         _reminderWindow = null;
         StopAnimations();
@@ -269,7 +310,9 @@ public partial class MainWindow : Window
     private void Window_Deactivated(object? sender, EventArgs e)
     {
         if (_previewMode || _hiddenToTray || _settingsOpen || _noteMenuOpen || _isCollapsed) return;
-        if (Application.Current?.Windows.OfType<Window>().Any(w => !ReferenceEquals(w, this) && w.IsVisible) == true)
+        // The pet is a decoration that stays visible on purpose; it must not keep
+        // the board from auto-collapsing.
+        if (Application.Current?.Windows.OfType<Window>().Any(w => !ReferenceEquals(w, this) && w is not PetWindow && w.IsVisible) == true)
             return;
         if (_state.Settings.AutoHide)
             ScheduleAutoHide(0.9);
@@ -302,6 +345,9 @@ public partial class MainWindow : Window
         var closeInk = ColorUtil.Parse(settings.CloseColor, ColorUtil.Parse("#3B3C42", Colors.Black));
         var addInk = ColorUtil.Parse(settings.AddColor, ColorUtil.Parse("#3B3C42", Colors.Black));
         var muted = ColorUtil.DeriveMuted(settingsInk, darkPanel ? 0.28 : 0.42);
+        var themePalette = ThemePresets.For(settings.Theme);
+        if (themePalette != null)
+            PanelEdge.BorderBrush = new SolidColorBrush(ColorUtil.WithAlpha(themePalette.EdgeColor, 0.55));
 
         SettingsGlyph.Fill = new SolidColorBrush(settingsInk);
         BackGlyph.Stroke = new SolidColorBrush(closeInk);
@@ -322,12 +368,19 @@ public partial class MainWindow : Window
         BoardHomeEmptyTitle.Foreground = new SolidColorBrush(settingsInk);
         BoardHomeEmptySub.Foreground = new SolidColorBrush(muted);
 
-        CollapsedTab.Background = new SolidColorBrush(ColorUtil.WithAlpha(panel, Math.Clamp(settings.PanelOpacity, 0.72, 0.97)));
-        CollapsedTab.BorderBrush = new SolidColorBrush(darkPanel
-            ? Color.FromArgb(54, 255, 255, 255)
-            : Color.FromArgb(36, 0, 0, 0));
+        CollapsedTab.Background = new SolidColorBrush(themePalette != null
+            ? ColorUtil.WithAlpha(Color.FromRgb(0x0B, 0x10, 0x20), 0.94)
+            : ColorUtil.WithAlpha(panel, Math.Clamp(settings.PanelOpacity, 0.72, 0.97)));
+        CollapsedTab.BorderBrush = new SolidColorBrush(themePalette?.EdgeColor
+            ?? (darkPanel
+                ? Color.FromArgb(54, 255, 255, 255)
+                : Color.FromArgb(36, 0, 0, 0)));
         foreach (var dot in CollapsedDots.Children.OfType<System.Windows.Shapes.Ellipse>())
-            dot.Fill = new SolidColorBrush(ColorUtil.WithAlpha(settingsInk, 0.62));
+        {
+            dot.Fill = new SolidColorBrush(themePalette != null
+                ? ColorUtil.WithAlpha(themePalette.EdgeColor, 0.78)
+                : ColorUtil.WithAlpha(settingsInk, 0.62));
+        }
 
         var app = Application.Current;
         if (app != null)
@@ -357,6 +410,14 @@ public partial class MainWindow : Window
             app.Resources["SettingsScrollThumbHoverBrush"] = new SolidColorBrush(ColorUtil.WithAlpha(settingsText, 0.52));
             app.Resources["SettingsSwitchKnobBrush"] = new SolidColorBrush(ColorUtil.Blend(settingsText, panel, 0.12));
             app.Resources["SettingsSliderThumbBrush"] = new SolidColorBrush(ColorUtil.Blend(settingsText, panel, 0.10));
+
+            // The selected segment / slider / primary button all read AccentBrush, so a
+            // theme can retint the whole settings page from this one resource.
+            app.Resources["AccentBrush"] = new SolidColorBrush(
+                themePalette?.EdgeColor ?? Color.FromRgb(0xFF, 0xD6, 0x6B));
+            app.Resources["AccentSoftBrush"] = new SolidColorBrush(themePalette != null
+                ? ColorUtil.WithAlpha(themePalette.EdgeColor, 0.12)
+                : Color.FromArgb(0x14, 0xFF, 0xD6, 0x6B));
         }
 
         if (IsMultiBoard)
@@ -366,11 +427,53 @@ public partial class MainWindow : Window
             ApplyBoardSurfaceTheme();
         }
 
+        ApplyThemeOverlay(themePalette);
         ApplyInkHalo();
         ApplyChromePills();
         RefreshChromeState();
         _assistantWindow?.ApplyTheme();
         UpdateAiPageHint();
+    }
+
+    private void PanelBackground_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        // Clip the background layers together so child decorations follow the same curve as the outline.
+        var radius = PanelEdge.CornerRadius.TopLeft;
+        PanelBackground.Clip = new RectangleGeometry(new Rect(e.NewSize), radius, radius);
+    }
+
+    /// <summary>
+    /// Extra decoration for the optional themes. Classic keeps the panel exactly
+    /// as before (the layer stays collapsed), so nothing is lost by not using a theme.
+    /// </summary>
+    private void ApplyThemeOverlay(ThemePreset? preset)
+    {
+        if (preset == null)
+        {
+            ThemeLayer.Visibility = Visibility.Collapsed;
+            ThemeLayer.Background = null;
+            ThemeScanlines.Background = null;
+            ThemeClosureThumb.Source = null;
+            return;
+        }
+
+        ThemeLayer.Visibility = Visibility.Visible;
+        ThemeLayer.Background = new SolidColorBrush(Color.FromRgb(0x0B, 0x10, 0x20));
+
+        if (preset.Scanlines != null)
+        {
+            var brush = new ImageBrush(preset.Scanlines)
+            {
+                TileMode = TileMode.Tile,
+                ViewportUnits = BrushMappingMode.Absolute,
+                Viewport = new Rect(0, 0, 96, 96),
+                Stretch = Stretch.Fill
+            };
+            brush.Freeze();
+            ThemeScanlines.Background = brush;
+        }
+
+        ThemeClosureThumb.Source = preset.Thumbnail;
     }
 
     /// <summary>
@@ -1061,7 +1164,7 @@ public partial class MainWindow : Window
         var ink = BoardInk(color);
         return new Border
         {
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = BoardSurface.CornerRadius,
             Background = new SolidColorBrush(ColorUtil.WithAlpha(color, 0.96)),
             BorderBrush = new SolidColorBrush(ColorUtil.WithAlpha(ink, 0.18)),
             BorderThickness = new Thickness(1),
@@ -1734,6 +1837,9 @@ public partial class MainWindow : Window
 
             ModeMinimalRadio.IsChecked = settings.Mode == AppMode.Minimal;
             ModeMultiRadio.IsChecked = settings.Mode == AppMode.MultiBoard;
+            ThemeClassicRadio.IsChecked = settings.Theme == AppTheme.Classic;
+            ThemeClosureRadio.IsChecked = settings.Theme == AppTheme.ClosureTerminal;
+            PetSwitch.IsChecked = settings.PetEnabled;
             PanelOpacitySlider.Value = Math.Clamp(settings.PanelOpacity * 100, PanelOpacitySlider.Minimum, PanelOpacitySlider.Maximum);
             PanelOpacityValue.Text = $"{PanelOpacitySlider.Value:0}%";
             ImageOpacitySlider.Value = Math.Clamp(settings.BackgroundImageOpacity * 100, ImageOpacitySlider.Minimum, ImageOpacitySlider.Maximum);
@@ -1760,7 +1866,7 @@ public partial class MainWindow : Window
             CloseExitRadio.IsChecked = settings.CloseAction == CloseAction.Exit;
             AiEnabledSwitch.IsChecked = settings.AiEnabled;
             var assistantName = string.IsNullOrWhiteSpace(settings.AiAssistantName)
-                ? "CoChubbyLung"
+                ? "可露希尔"
                 : settings.AiAssistantName;
             OpenAssistantButton.IsEnabled = settings.AiEnabled;
             OpenAssistantButton.Content = "打开 " + assistantName;
@@ -2075,9 +2181,9 @@ public partial class MainWindow : Window
 
         // Do not hide the window if the shell rejected the tray icon; otherwise
         // the process would keep running with no visible way back.
-        ShowTrayIcon();
-        if (_trayIcon == null)
+        if (!ShowTrayIcon(verify: true))
         {
+            ScheduleTrayStartup();
             ShowToast("无法创建系统托盘图标，已取消最小化");
             return;
         }
@@ -2087,6 +2193,7 @@ public partial class MainWindow : Window
         _toastTimer.Stop();
         SaveNow();
         HideAssistant();
+        HidePet();
         _hiddenToTray = true;
         Hide();
     }
@@ -2103,6 +2210,7 @@ public partial class MainWindow : Window
             WindowState = WindowState.Normal;
         Activate();
         ShowAssistantAfterRestore();
+        if (_state.Settings.PetEnabled) ShowPet();
         if (_state.Settings.AutoHide)
             ScheduleAutoHide(1.4);
     }
@@ -2204,7 +2312,7 @@ public partial class MainWindow : Window
         if (_previewMode || _closing || _hiddenToTray || _animating || !_state.Settings.AutoHide || _isCollapsed) return;
         if (IsMouseOver || _settingsOpen || _noteMenuOpen || _resizingWindow ||
             _pendingDelete != null || _notes.Any(n => n.IsEditing) ||
-            Application.Current?.Windows.OfType<Window>().Any(w => !ReferenceEquals(w, this) && w.IsVisible) == true)
+            Application.Current?.Windows.OfType<Window>().Any(w => !ReferenceEquals(w, this) && w is not PetWindow && w.IsVisible) == true)
         {
             ScheduleAutoHide(1.2);
             return;
@@ -2286,6 +2394,22 @@ public partial class MainWindow : Window
     {
         PanelContainer.Visibility = Visibility.Collapsed;
         ResizeLayer.Visibility = Visibility.Collapsed;
+
+        // With the pet enabled the collapsed state is the pet itself: the page
+        // edge stays hidden so there is never a tab *and* a pet fighting for the
+        // same edge.
+        if (_state.Settings.PetEnabled)
+        {
+            CollapsedTab.Visibility = Visibility.Collapsed;
+            CollapsedTab.Opacity = 1;
+            CollapsedTab.RenderTransform = null;
+            SizeAndPositionCollapsedTab(_dockEdge);
+            UpdateLayout();
+            ShowPet();
+            FinishCollapsedVisuals();
+            return;
+        }
+
         ConfigureCollapsedTab(_dockEdge);
         CollapsedTab.Visibility = Visibility.Visible;
         CollapsedTab.Opacity = animate ? 0 : 1;
@@ -2295,15 +2419,20 @@ public partial class MainWindow : Window
 
         if (!animate)
         {
-            _animating = false;
-            WindowRoot.IsHitTestVisible = true;
-            UpdateEmptyHint();
-            ShowTrayIcon();
-            UpdateEdgeIndicator();
+            FinishCollapsedVisuals();
             return;
         }
 
         AnimateCollapsedTabIn();
+    }
+
+    private void FinishCollapsedVisuals()
+    {
+        _animating = false;
+        WindowRoot.IsHitTestVisible = true;
+        UpdateEmptyHint();
+        ShowTrayIcon();
+        UpdateEdgeIndicator();
     }
 
     private void AnimateCollapsedTabIn()
@@ -2357,22 +2486,23 @@ public partial class MainWindow : Window
         CollapsedTab.HorizontalAlignment = HorizontalAlignment.Stretch;
         CollapsedTab.VerticalAlignment = VerticalAlignment.Stretch;
 
+        var radius = PanelEdge.CornerRadius.TopLeft;
         switch (edge)
         {
             case DockEdge.Right:
-                CollapsedTab.CornerRadius = new CornerRadius(7, 0, 0, 7);
+                CollapsedTab.CornerRadius = new CornerRadius(radius, 0, 0, radius);
                 CollapsedDots.Orientation = Orientation.Vertical;
                 break;
             case DockEdge.Left:
-                CollapsedTab.CornerRadius = new CornerRadius(0, 7, 7, 0);
+                CollapsedTab.CornerRadius = new CornerRadius(0, radius, radius, 0);
                 CollapsedDots.Orientation = Orientation.Vertical;
                 break;
             case DockEdge.Top:
-                CollapsedTab.CornerRadius = new CornerRadius(0, 0, 7, 7);
+                CollapsedTab.CornerRadius = new CornerRadius(0, 0, radius, radius);
                 CollapsedDots.Orientation = Orientation.Horizontal;
                 break;
             default:
-                CollapsedTab.CornerRadius = new CornerRadius(7, 7, 0, 0);
+                CollapsedTab.CornerRadius = new CornerRadius(radius, radius, 0, 0);
                 CollapsedDots.Orientation = Orientation.Horizontal;
                 break;
         }
@@ -2561,79 +2691,69 @@ public partial class MainWindow : Window
 
     private void ScheduleTrayStartup()
     {
-        ShowTrayIcon();
-        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
-        {
-            ReassertTrayIcon();
-            StartTrayStartupTimer();
-        }));
-    }
+        if (_previewMode || _closing) return;
 
-    private void StartTrayStartupTimer()
-    {
-        if (_closing || _trayStartupTimer != null) return;
-        _trayStartupTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.2) };
-        _trayStartupTimer.Tick += (_, _) =>
+        if (ShowTrayIcon(verify: true))
         {
             _trayStartupTimer?.Stop();
-            ReassertTrayIcon();
+            ShowInTaskbar = false;
             ShowTrayHintOnce();
-        };
-        _trayStartupTimer.Start();
-    }
+            return;
+        }
 
-    private void ReassertTrayIcon()
-    {
-        if (_previewMode || _closing) return;
-        try
+        if (!ShowInTaskbar)
         {
-            ShowTrayIcon();
-            if (_trayIcon != null)
-            {
-                // Force a fresh Shell_NotifyIcon(NIM_ADD). Some shells briefly
-                // reject icons registered during WPF's startup before the message
-                // loop is pumping.
-                _trayIcon.Visible = false;
-                _trayIcon.Visible = true;
-            }
-            StateStore.Log($"托盘图标已注册: visible={_trayIcon?.Visible}, interactive={Environment.UserInteractive}");
+            StateStore.Log("系统托盘未接受 CoTab 图标，暂时保留任务栏入口");
+            ShowInTaskbar = true;
         }
-        catch (Exception ex)
+        if (_hiddenToTray) RestoreFromTray();
+
+        if (_trayStartupTimer == null)
         {
-            StateStore.Log("托盘图标注册失败: " + ex);
+            _trayStartupTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.2) };
+            _trayStartupTimer.Tick += (_, _) => ScheduleTrayStartup();
         }
+
+        _trayStartupTimer.Start();
     }
 
     private void ShowTrayHintOnce()
     {
-        if (_closing || _state.Settings.TrayHintShown || _trayIcon == null) return;
-        try
-        {
-            _trayIcon.ShowBalloonTip(4200, "CoTab 便签板",
-                "已启动。图标在右下角系统托盘的 ^ 溢出区，可拖出来固定。",
-                Forms.ToolTipIcon.Info);
-        }
-        catch
-        {
-            // Notifications can be disabled; the icon is still available.
-        }
+        if (_state.Settings.TrayHintShown || _trayIcon?.IsRegistered != true) return;
+
+        _trayIcon.ShowHint();
         _state.Settings.TrayHintShown = true;
         QueueSave();
     }
 
-    private void ShowTrayIcon()
+    private bool ShowTrayIcon(bool verify = false)
     {
-        if (_previewMode) return;
+        if (_previewMode || _closing || _trayWindow == IntPtr.Zero) return false;
+
         try
         {
             EnsureTrayIcon();
-            if (_trayIcon != null) _trayIcon.Visible = true;
+            var wasRegistered = _trayIcon!.IsRegistered;
+            var registered = _trayIcon.Register(verify);
+            if (!wasRegistered && registered) StateStore.Log("系统托盘已接受 CoTab 图标");
+            return registered;
         }
         catch (Exception ex)
         {
             StateStore.Log("显示托盘图标失败: " + ex);
             DisposeTrayIcon();
+            return false;
         }
+    }
+
+    private void OpenTrayMenu(Drawing.Point anchor)
+    {
+        if (_closing || _trayMenu == null) return;
+
+        if (anchor.X == -1 && anchor.Y == -1) anchor = Forms.Cursor.Position;
+        NativeMethods.SetForegroundWindow(_trayWindow);
+        _trayMenu.Show(anchor);
+        NativeMethods.PostMessage(_trayWindow, 0, IntPtr.Zero, IntPtr.Zero);
     }
 
     private void EnsureTrayIcon()
@@ -2657,20 +2777,7 @@ public partial class MainWindow : Window
         _trayMenu.Items.Add(new Forms.ToolStripSeparator());
         _trayMenu.Items.Add(exit);
 
-        _trayIcon = new Forms.NotifyIcon
-        {
-            Icon = _trayDrawingIcon,
-            Text = "CoTab 便签板",
-            ContextMenuStrip = _trayMenu,
-            Visible = false
-        };
-        _trayIcon.MouseClick += (_, args) =>
-        {
-            if (args.Button == Forms.MouseButtons.Left)
-                Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(ExpandFromTray));
-        };
-        _trayIcon.DoubleClick += (_, _) =>
-            Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(ExpandFromTray));
+        _trayIcon = new TrayIcon(_trayWindow, _trayDrawingIcon, "CoTab 便签板");
     }
 
     private Drawing.Icon LoadTrayIcon()
@@ -2707,12 +2814,8 @@ public partial class MainWindow : Window
 
     private void DisposeTrayIcon()
     {
-        if (_trayIcon != null)
-        {
-            _trayIcon.Visible = false;
-            _trayIcon.Dispose();
-            _trayIcon = null;
-        }
+        _trayIcon?.Remove();
+        _trayIcon = null;
         _trayMenu?.Dispose();
         _trayMenu = null;
         _trayDrawingIcon?.Dispose();
@@ -2879,6 +2982,15 @@ public partial class MainWindow : Window
                 // than a tab artificially parked at the middle of the edge.
                 CollapsedTab.Margin = new Thickness(0, 86, 0, 0);
                 break;
+            case "theme-closure":
+                _state.Settings.Theme = AppTheme.ClosureTerminal;
+                ApplyAppTheme(AppTheme.ClosureTerminal);
+                break;
+            case "theme-closure-settings":
+                _state.Settings.Theme = AppTheme.ClosureTerminal;
+                ApplyAppTheme(AppTheme.ClosureTerminal);
+                ShowSettingsPreview();
+                break;
         }
 
         UpdateEmptyHint();
@@ -2890,5 +3002,169 @@ public partial class MainWindow : Window
         RefreshSettingsUi();
         SettingsOverlay.Visibility = Visibility.Visible;
         EmptyHint.Visibility = Visibility.Collapsed;
+    }
+
+    // -------------------------------------------------------- appearance theme
+
+    private void AppTheme_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_uiUpdating || sender is not RadioButton radio || radio.Tag is not string tag) return;
+        if (!Enum.TryParse<AppTheme>(tag, ignoreCase: true, out var theme)) return;
+        if (_state.Settings.Theme == theme) return;
+
+        _state.Settings.Theme = theme;
+        ApplyAppTheme(theme);
+        QueueSave();
+    }
+
+    /// <summary>
+    /// A theme is only a preset for the existing personalisation knobs, so switching
+    /// one just writes those values and re-applies. Everything stays editable afterwards.
+    /// </summary>
+    private void ApplyAppTheme(AppTheme theme)
+    {
+        var settings = _state.Settings;
+        var preset = ThemePresets.For(theme);
+        if (preset == null)
+        {
+            // Back to the classic look: restore the stock accent as well.
+            settings.AiAccentColor = "#FFD66B";
+            settings.AiAccentCustom = false;
+        }
+        else
+        {
+            settings.PanelColor = preset.PanelColor;
+            settings.PanelOpacity = preset.PanelOpacity;
+            settings.SettingsColor = preset.SettingsColor;
+            settings.CloseColor = preset.CloseColor;
+            settings.AddColor = preset.AddColor;
+            settings.NoteFillColor = preset.NoteFillColor;
+            settings.NoteFontColor = preset.NoteFontColor;
+            if (preset.AiAccentColor != null)
+            {
+                settings.AiAccentColor = preset.AiAccentColor;
+                settings.AiAccentCustom = false;
+            }
+
+            // The decorative layers own the backdrop; a user photo underneath would
+            // double up on texture, so the pattern resets to blank.
+            settings.BackgroundStyle = PanelBackgroundStyle.Blank;
+            settings.BackgroundImagePath = string.Empty;
+        }
+
+        ApplyTheme();
+        ApplyBackground();
+        foreach (var note in _notes)
+        {
+            note.SetFillColor(settings.NoteFillColor);
+            note.SetFontColor(settings.NoteFontColor);
+            note.ApplyColors();
+        }
+        // The AI assistant window has its own accent brush, so repaint it too.
+        _assistantWindow?.ApplyTheme();
+        RefreshSettingsUi();
+    }
+
+    // ---------------------------------------------------------------- desk pet
+
+    private void PetSwitch_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_uiUpdating) return;
+        var enabled = PetSwitch.IsChecked == true;
+        if (_state.Settings.PetEnabled == enabled) return;
+
+        _state.Settings.PetEnabled = enabled;
+        ApplyPetEnabled(enabled);
+        QueueSave();
+    }
+
+    private void ApplyPetEnabled(bool enabled)
+    {
+        if (enabled)
+        {
+            ShowPet();
+            if (_isCollapsed)
+            {
+                // The pet now stands in for the page edge.
+                CollapsedTab.Visibility = Visibility.Collapsed;
+            }
+        }
+        else
+        {
+            HidePet();
+            if (_isCollapsed)
+            {
+                ConfigureCollapsedTab(_dockEdge);
+                CollapsedTab.Visibility = Visibility.Visible;
+                CollapsedTab.Opacity = 1;
+                CollapsedTab.RenderTransform = null;
+            }
+        }
+    }
+
+    private void ShowPet()
+    {
+        if (_previewMode || _closing) return;
+
+        if (_petWindow == null)
+        {
+            var pet = new PetWindow(_state, OnPetMoved);
+            pet.PetClicked += (_, _) => ExpandFromPet();
+            _petWindow = pet;
+        }
+
+        if (!_petWindow.HasAnimation)
+        {
+            _petWindow.Close();
+            _petWindow = null;
+            return;
+        }
+
+        if (!_petWindow.IsVisible)
+            _petWindow.Show();
+
+        // A pet without a saved spot starts next to the docked edge, but from then
+        // on it belongs to the user: the board never moves it again.
+        if (!_state.Settings.PetHasPosition)
+        {
+            var work = ScreenUtil.GetWorkAreaDip(this);
+            _petWindow.PlaceNear(work, rightSide: _dockEdge != DockEdge.Left);
+            _state.Settings.PetHasPosition = true;
+            _state.Settings.PetLeft = _petWindow.Left;
+            _state.Settings.PetTop = _petWindow.Top;
+        }
+    }
+
+    private void HidePet()
+    {
+        _petWindow?.Hide();
+    }
+
+    private void OnPetMoved()
+    {
+        if (_saveTimer.IsEnabled) _saveTimer.Stop();
+        _saveTimer.Start();
+    }
+
+    private void ExpandFromPet()
+    {
+        if (_closing) return;
+
+        if (_hiddenToTray)
+        {
+            RestoreFromTray();
+            return;
+        }
+
+        if (_isCollapsed)
+        {
+            ExpandPanel();
+            return;
+        }
+
+        if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        if (_state.Settings.AutoHide) ScheduleAutoHide(1.4);
     }
 }

@@ -29,7 +29,6 @@ public sealed class TextPromptWindow : Window
         var card = new Border
         {
             Background = new SolidColorBrush(Color.FromArgb(0xFA, 0x17, 0x18, 0x1C)),
-            CornerRadius = new CornerRadius(14),
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF)),
             BorderThickness = new Thickness(1),
             Effect = new DropShadowEffect
@@ -108,6 +107,7 @@ public sealed class TextPromptWindow : Window
 
         card.Child = root;
         Content = card;
+        card.SetResourceReference(Border.CornerRadiusProperty, "PanelCornerRadius");
 
         Loaded += (_, _) =>
         {

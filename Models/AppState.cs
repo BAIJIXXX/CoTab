@@ -24,6 +24,17 @@ public enum CloseAction
     Exit
 }
 
+/// <summary>
+/// Optional look-and-feel shipped with the app. <see cref="Classic"/> keeps the
+/// original paper-like panel; <see cref="ClosureTerminal"/> paints the panel as a
+/// 卫戍协议 terminal and adds the matching collapsed-state desk pet.
+/// </summary>
+public enum AppTheme
+{
+    Classic,
+    ClosureTerminal
+}
+
 public sealed class SettingsModel
 {
     [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -57,13 +68,25 @@ public sealed class SettingsModel
     public string NoteFillColor { get; set; } = "#FFF1B8";
     public string NoteFontColor { get; set; } = "#3D382B";
 
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public AppTheme Theme { get; set; } = AppTheme.Classic;
+
+    // Desk pet: replaces the collapsed "page edge" tab with the 可露希尔 spine animation.
+    // Its position is independent from the panel, so it needs its own saved spot.
+    public bool PetEnabled { get; set; }
+    public bool PetHasPosition { get; set; }
+    public double PetLeft { get; set; }
+    public double PetTop { get; set; }
+
     // AI assistant. The window is optional and quiet unless the user asks it something.
     public bool AiEnabled { get; set; }
     public bool AiCollapsed { get; set; }
-    public string AiAssistantName { get; set; } = "CoChubbyLung";
+    public string AiAssistantName { get; set; } = "可露希尔";
     public string AiEndpoint { get; set; } = "https://api.openai.com/v1";
     public string AiApiKey { get; set; } = string.Empty;
     public string AiAccentColor { get; set; } = "#FFD66B";
+    /// <summary>True when the user picked an assistant accent after the last theme switch.</summary>
+    public bool AiAccentCustom { get; set; }
     public string AiScheduleSoonColor { get; set; } = "#B07A7A";
     public string AiScheduleWeekColor { get; set; } = "#C2A878";
     public string AiScheduleLaterColor { get; set; } = "#8C9E86";

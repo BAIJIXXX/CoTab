@@ -122,7 +122,7 @@
         </Style>
     </Window.Resources>
 
-    <Border Margin="14" Background="#FA17181C" CornerRadius="10" BorderBrush="#28FFFFFF" BorderThickness="1" Padding="18,14,18,16">
+    <Border Margin="14" Background="#FA17181C" CornerRadius="{StaticResource PanelCornerRadius}" BorderBrush="#28FFFFFF" BorderThickness="1" Padding="18,14,18,16">
         <Border.Effect>
             <DropShadowEffect BlurRadius="26" ShadowDepth="6" Direction="270" Opacity="0.45" Color="#000000" />
         </Border.Effect>

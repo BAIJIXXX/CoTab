@@ -570,7 +570,7 @@ public partial class AssistantWindow : Window
     }
 
     /// <summary>
-    /// CoChubbyLung speaks with a soft "喵" at the end of each sentence.
+    /// 可露希尔 speaks with a soft "喵" at the end of each sentence.
     /// Fenced code blocks and table rows are left untouched.
     /// </summary>
     private static string Meowify(string text)
@@ -661,7 +661,7 @@ public partial class AssistantWindow : Window
         get
         {
             var value = _state.Settings.AiAssistantName;
-            return string.IsNullOrWhiteSpace(value) ? "CoChubbyLung" : value.Trim();
+            return string.IsNullOrWhiteSpace(value) ? "可露希尔" : value.Trim();
         }
     }
 
@@ -688,7 +688,7 @@ public partial class AssistantWindow : Window
     private void AssistantNameBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         var raw = AssistantNameBox.Text?.Trim();
-        var name = string.IsNullOrWhiteSpace(raw) ? "CoChubbyLung" : raw;
+        var name = string.IsNullOrWhiteSpace(raw) ? "可露希尔" : raw;
         _state.Settings.AiAssistantName = name;
         AssistantNameText.Text = name;
         Title = name;
@@ -708,6 +708,7 @@ public partial class AssistantWindow : Window
         };
         if (picker.ShowDialog() != true) return;
         _state.Settings.AiAccentColor = ColorUtil.ToHex(picker.SelectedColor);
+        _state.Settings.AiAccentCustom = true;
         _main.PersistAiSettings();
         ApplyTheme();
         RefreshSettings();
@@ -783,7 +784,7 @@ public partial class AssistantWindow : Window
     {
         var s = _state.Settings;
         s.AiAssistantName = string.IsNullOrWhiteSpace(AssistantNameBox.Text)
-            ? "CoChubbyLung"
+            ? "可露希尔"
             : AssistantNameBox.Text.Trim();
         s.AiEndpoint = string.IsNullOrWhiteSpace(EndpointBox.Text) ? "https://api.openai.com/v1" : EndpointBox.Text.Trim();
         s.AiApiKey = ApiKeyBox.Password.Trim();

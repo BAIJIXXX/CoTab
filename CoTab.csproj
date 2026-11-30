@@ -31,4 +31,13 @@
     <EmbeddedResource Include="Assets\assistant-avatar.png" LogicalName="CoTab.AssistantAvatar.png" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Loaded from disk at runtime (Assets\Theme, Assets\Pet) so the optional theme
+         and the desk pet can be updated without touching the build. -->
+    <Content Include="Assets\Theme\**\*.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\Pet\**\*.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\Pet\**\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+
 </Project>

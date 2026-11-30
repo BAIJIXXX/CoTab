@@ -61,8 +61,8 @@
                                 <Setter TargetName="Card" Property="Background" Value="{DynamicResource SettingsHoverBrush}" />
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Card" Property="Background" Value="#14FFD66B" />
-                                <Setter TargetName="Card" Property="BorderBrush" Value="#FFD66B" />
+                                <Setter TargetName="Card" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                                <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -177,6 +177,32 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- 可选外观主题：一张卡片 = 一个预设（配色 + 装饰层）。 -->
+        <Style x:Key="ThemeCardStyle" TargetType="{x:Type RadioButton}">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type RadioButton}">
+                        <Border x:Name="Card" CornerRadius="7" BorderThickness="1"
+                                Background="{DynamicResource SettingsInputBrush}"
+                                BorderBrush="{DynamicResource SettingsBorderBrush}"
+                                Padding="7">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Card" Property="Background" Value="{DynamicResource SettingsHoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Card" Property="Background" Value="#185FE8FF" />
+                                <Setter TargetName="Card" Property="BorderBrush" Value="#FF5FE8FF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <Grid x:Name="WindowRoot" Background="{x:Null}" PreviewMouseLeftButtonDown="WindowRoot_PreviewMouseLeftButtonDown">
@@ -195,16 +221,22 @@
             </Border>
         </Grid>
         <Grid x:Name="PanelContainer" Margin="16">
-            <Border x:Name="ShadowLayer" CornerRadius="8" Background="#FFFFFF">
+            <Border x:Name="ShadowLayer" CornerRadius="{StaticResource PanelCornerRadius}" Background="#FFFFFF">
                 <Border.Effect>
                     <DropShadowEffect BlurRadius="22" ShadowDepth="2" Direction="270" Opacity="0.85" Color="#000000" />
                 </Border.Effect>
             </Border>
 
-            <Border x:Name="PanelBase" CornerRadius="8" Background="#D1FFFFFF" />
-            <Border x:Name="ImageLayer" CornerRadius="8" Visibility="Collapsed" IsHitTestVisible="False" />
-            <Border x:Name="PatternLayer" CornerRadius="8" Visibility="Collapsed" IsHitTestVisible="False" />
-            <Border x:Name="PanelEdge" CornerRadius="8" BorderThickness="1" IsHitTestVisible="False"
+            <Grid x:Name="PanelBackground" SizeChanged="PanelBackground_SizeChanged">
+                <Border x:Name="PanelBase" Background="#D1FFFFFF" />
+                <Border x:Name="ImageLayer" Visibility="Collapsed" IsHitTestVisible="False" />
+                <Border x:Name="PatternLayer" Visibility="Collapsed" IsHitTestVisible="False" />
+                <Grid x:Name="ThemeLayer" Visibility="Collapsed" IsHitTestVisible="False">
+                    <Border x:Name="ThemeTint" Background="#2A050A16" />
+                    <Border x:Name="ThemeScanlines" Opacity="0.05" />
+                </Grid>
+            </Grid>
+            <Border x:Name="PanelEdge" CornerRadius="{StaticResource PanelCornerRadius}" BorderThickness="1" IsHitTestVisible="False"
                     BorderBrush="{DynamicResource PanelBorderBrush}" />
 
             <Grid x:Name="ContentRoot" Margin="12">
@@ -249,7 +281,7 @@
                             </ScrollViewer.Resources>
                             <StackPanel x:Name="BoardsRailPanel" />
                         </ScrollViewer>
-                        <Border x:Name="BoardSurface" Grid.Column="1" CornerRadius="10" BorderThickness="1"
+                        <Border x:Name="BoardSurface" Grid.Column="1" CornerRadius="{StaticResource PanelCornerRadius}" BorderThickness="1"
                                 Background="#E6E9E3" ClipToBounds="True">
                             <Grid>
                                 <Grid.RowDefinitions>
@@ -366,7 +398,7 @@
                     </Button>
                 </Grid>
 
-                <Border x:Name="SettingsOverlay" CornerRadius="8" Background="{DynamicResource SettingsOverlayBrush}" Visibility="Collapsed"
+                <Border x:Name="SettingsOverlay" CornerRadius="{StaticResource PanelCornerRadius}" Background="{DynamicResource SettingsOverlayBrush}" Visibility="Collapsed"
                         BorderBrush="{DynamicResource SettingsBorderBrush}" BorderThickness="1">
                     <Border.Resources>
                         <Style TargetType="{x:Type ScrollBar}" BasedOn="{StaticResource DarkScrollBarStyle}" />
@@ -409,7 +441,7 @@
                                                             HorizontalAlignment="Left" VerticalAlignment="Top" />
                                                     <Border Width="20" Height="9" CornerRadius="2" Background="#33FFFFFF"
                                                             HorizontalAlignment="Right" VerticalAlignment="Bottom" />
-                                                    <Ellipse Width="8" Height="8" Fill="#FFD66B"
+                                                    <Ellipse Width="8" Height="8" Fill="{DynamicResource AccentBrush}"
                                                              HorizontalAlignment="Right" VerticalAlignment="Bottom" />
                                                 </Grid>
                                             </Border>
@@ -426,11 +458,41 @@
                                                     <Border CornerRadius="2" Background="#E9E3D5" Margin="1.5" />
                                                     <Border CornerRadius="2" Background="#CFE3EE" Margin="1.5" />
                                                     <Border CornerRadius="2" Background="#EFD2C4" Margin="1.5" />
-                                                    <Border CornerRadius="2" Background="#FFD66B" Margin="1.5" />
+                                                    <Border CornerRadius="2" Background="{DynamicResource AccentBrush}" Margin="1.5" />
                                                 </UniformGrid>
                                             </Border>
                                             <TextBlock Text="多板模式" FontSize="11.5" Foreground="{DynamicResource SettingsTextBrush}" Margin="1,7,0,0" />
                                             <TextBlock Text="子板分类" FontSize="10" Foreground="{DynamicResource SettingsMutedBrush}" Margin="1,2,0,0" />
+                                        </StackPanel>
+                                    </RadioButton>
+                                </UniformGrid>
+                                <TextBlock Text="外观主题" Style="{StaticResource SettingsSectionTitle}" />
+                                <TextBlock Text="主题是一套预设配色，应用后仍可自由微调" Style="{StaticResource SettingsCaption}" Margin="0,0,0,7" />
+                                <UniformGrid Columns="2">
+                                    <RadioButton x:Name="ThemeClassicRadio" Tag="Classic" GroupName="AppTheme"
+                                                 Style="{StaticResource ThemeCardStyle}" Margin="0,0,4,0"
+                                                 Checked="AppTheme_Checked">
+                                        <StackPanel>
+                                            <Border Height="36" CornerRadius="4" Background="#F4F4F6" BorderBrush="#22000000" BorderThickness="1">
+                                                <UniformGrid Columns="3" Margin="6">
+                                                    <Border CornerRadius="2" Background="#FFFFFF" Margin="0,0,3,0" />
+                                                    <Border CornerRadius="2" Background="#FFF1B8" Margin="0,0,3,0" />
+                                                    <Border CornerRadius="2" Background="#FFFFFF" />
+                                                </UniformGrid>
+                                            </Border>
+                                            <TextBlock Text="经典" FontSize="11.5" Foreground="{DynamicResource SettingsTextBrush}" Margin="1,6,0,0" />
+                                            <TextBlock Text="默认纸张便签" FontSize="10" Foreground="{DynamicResource SettingsMutedBrush}" Margin="1,2,0,0" />
+                                        </StackPanel>
+                                    </RadioButton>
+                                    <RadioButton x:Name="ThemeClosureRadio" Tag="ClosureTerminal" GroupName="AppTheme"
+                                                 Style="{StaticResource ThemeCardStyle}" Margin="0"
+                                                 Checked="AppTheme_Checked">
+                                        <StackPanel>
+                                            <Border Height="36" CornerRadius="4" Background="#0B1020" BorderBrush="#FF5FE8FF" BorderThickness="1">
+                                                <Image x:Name="ThemeClosureThumb" Stretch="UniformToFill" />
+                                            </Border>
+                                            <TextBlock Text="可露希尔" FontSize="11.5" Foreground="{DynamicResource SettingsTextBrush}" Margin="1,6,0,0" />
+                                            <TextBlock Text="卫戍协议终端" FontSize="10" Foreground="{DynamicResource SettingsMutedBrush}" Margin="1,2,0,0" />
                                         </StackPanel>
                                     </RadioButton>
                                 </UniformGrid>
@@ -518,6 +580,15 @@
                                               VerticalAlignment="Center" Checked="ConfirmDeleteSwitch_Changed" Unchecked="ConfirmDeleteSwitch_Changed" />
                                 </Grid>
                                 <Border Style="{StaticResource SettingsDivider}" />
+                                <TextBlock Text="桌宠" Style="{StaticResource SettingsSectionTitle}" />
+                                <Grid Height="30">
+                                    <TextBlock Text="用桌宠代替收起时的书页边缘" Style="{StaticResource SettingsLabel}" />
+                                    <CheckBox x:Name="PetSwitch" Style="{StaticResource SwitchStyle}" HorizontalAlignment="Right"
+                                              VerticalAlignment="Center" Checked="PetSwitch_Changed" Unchecked="PetSwitch_Changed" />
+                                </Grid>
+                                <TextBlock Text="桌宠单独站在桌面上，可以拖动；点一下就会展开便签板。打开面板时桌宠不会消失。"
+                                           Style="{StaticResource SettingsCaption}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                <Border Style="{StaticResource SettingsDivider}" />
 
                                 <TextBlock x:Name="AiSettingsTitle" Text="AI 助手" Style="{StaticResource SettingsSectionTitle}" />
                                 <Grid Height="30">
@@ -544,8 +615,8 @@
                     </Grid>
                 </Border>
 
-                <Border x:Name="ConfirmOverlay" CornerRadius="8" Background="#66000000" Visibility="Collapsed">
-                    <Border Width="268" Background="#FA1B1C21" CornerRadius="8" Padding="18,16" HorizontalAlignment="Center"
+                <Border x:Name="ConfirmOverlay" CornerRadius="{StaticResource PanelCornerRadius}" Background="#66000000" Visibility="Collapsed">
+                    <Border Width="268" Background="#FA1B1C21" CornerRadius="{StaticResource PanelCornerRadius}" Padding="18,16" HorizontalAlignment="Center"
                             VerticalAlignment="Center" BorderBrush="#22FFFFFF" BorderThickness="1">
                         <StackPanel>
                             <TextBlock x:Name="ConfirmTitle" Text="删除这张便签？" Foreground="#F7F7F9" FontSize="13.5"
@@ -569,7 +640,7 @@
             </Grid>
         </Grid>
 
-        <Border x:Name="CollapsedTab" Visibility="Collapsed" CornerRadius="7"
+        <Border x:Name="CollapsedTab" Visibility="Collapsed" CornerRadius="{StaticResource PanelCornerRadius}"
                 BorderThickness="1" Background="#F2FFFFFF" BorderBrush="#24000000" Cursor="Hand">
             <StackPanel x:Name="CollapsedDots" Orientation="Vertical"
                         HorizontalAlignment="Center" VerticalAlignment="Center">

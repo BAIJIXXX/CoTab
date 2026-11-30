@@ -147,9 +147,10 @@ public static class StateStore
         s.AddColor = NormalizeColor(s.AddColor, "#3B3C42");
         s.NoteFillColor = NormalizeColor(s.NoteFillColor, "#FFF1B8");
         s.NoteFontColor = NormalizeColor(s.NoteFontColor, "#3D382B");
-        s.AiAssistantName = TrimTo(s.AiAssistantName, 32, "CoChubbyLung");
+        s.AiAssistantName = TrimTo(s.AiAssistantName, 32, "可露希尔");
+        // 旧版本的默认名字是 CoChubbyLung，升级后统一迁移成可露希尔（用户自定义的名字保持不动）。
         if (string.Equals(s.AiAssistantName, "cochubbylung", StringComparison.OrdinalIgnoreCase))
-            s.AiAssistantName = "CoChubbyLung";
+            s.AiAssistantName = "可露希尔";
         s.AiEndpoint = TrimTo(s.AiEndpoint, 500, "https://api.openai.com/v1");
         s.AiApiKey = TrimTo(s.AiApiKey, 500, string.Empty);
         s.AiAccentColor = NormalizeColor(s.AiAccentColor, "#FFD66B");

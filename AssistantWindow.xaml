@@ -262,7 +262,7 @@
     </Window.Resources>
 
     <Grid>
-        <Border x:Name="ShellBorder" Margin="10" CornerRadius="10" Background="{DynamicResource AiShellBrush}" BorderBrush="{DynamicResource AiBorderBrush}" BorderThickness="1">
+        <Border x:Name="ShellBorder" Margin="10" CornerRadius="{StaticResource PanelCornerRadius}" Background="{DynamicResource AiShellBrush}" BorderBrush="{DynamicResource AiBorderBrush}" BorderThickness="1">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="42" />
@@ -273,7 +273,7 @@
                 <Grid Grid.Row="0" Margin="12,0,8,0">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Image x:Name="AvatarImage" Width="24" Height="24" Margin="0,0,8,0" Stretch="Uniform" />
-                        <TextBlock x:Name="AssistantNameText" Text="CoChubbyLung"
+                        <TextBlock x:Name="AssistantNameText" Text="可露希尔"
                                    Foreground="{DynamicResource AiTextBrush}" FontSize="12" FontWeight="SemiBold" />
                     </StackPanel>
                     <Button x:Name="CollapseButton" Width="26" Height="26" HorizontalAlignment="Right"
@@ -450,7 +450,7 @@
         </Border>
 
         <Border x:Name="CollapsedTab" Margin="10" Visibility="Collapsed" Background="{DynamicResource AiShellBrush}" BorderBrush="{DynamicResource AiBorderBrush}"
-                BorderThickness="1" CornerRadius="8" MouseLeftButtonDown="CollapsedTab_MouseLeftButtonDown"
+                BorderThickness="1" CornerRadius="{StaticResource PanelCornerRadius}" MouseLeftButtonDown="CollapsedTab_MouseLeftButtonDown"
                 Cursor="Hand" ToolTip="展开 AI 助手">
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                 <TextBlock Text="AI" Foreground="{DynamicResource AiAccentBrush}" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" />

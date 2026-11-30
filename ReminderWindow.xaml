@@ -9,7 +9,7 @@
         FontFamily="Microsoft YaHei UI" UseLayoutRounding="True" SnapsToDevicePixels="True"
         Loaded="Window_Loaded">
     <Grid Margin="10">
-        <Border x:Name="ShellBorder" CornerRadius="10" Background="#FA18191D" BorderBrush="#33FFD66B" BorderThickness="1">
+        <Border x:Name="ShellBorder" CornerRadius="{StaticResource PanelCornerRadius}" Background="#FA18191D" BorderBrush="#33FFD66B" BorderThickness="1">
             <Border.Effect>
                 <DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.5" Color="#000000" />
             </Border.Effect>

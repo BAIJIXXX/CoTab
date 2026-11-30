@@ -46,6 +46,9 @@ internal static class NativeMethods
     internal static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    internal static extern int RegisterWindowMessage(string message);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     internal static extern IntPtr FindWindow(string? className, string windowName);
 
     [DllImport("user32.dll")]

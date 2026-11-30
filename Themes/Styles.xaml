@@ -2,6 +2,8 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:sys="clr-namespace:System;assembly=System.Runtime">
 
+    <CornerRadius x:Key="PanelCornerRadius">8</CornerRadius>
+
     <!-- Brushes that follow the panel theme (updated at runtime). -->
     <SolidColorBrush x:Key="IconHoverBrush" Color="#10000000" />
     <SolidColorBrush x:Key="IconPressedBrush" Color="#1C000000" />
@@ -23,6 +25,7 @@
     <SolidColorBrush x:Key="SettingsSwitchKnobBrush" Color="#CFCFD4" />
     <SolidColorBrush x:Key="SettingsSliderThumbBrush" Color="#FFFFFF" />
     <SolidColorBrush x:Key="AccentBrush" Color="#FFD66B" />
+    <SolidColorBrush x:Key="AccentSoftBrush" Color="#14FFD66B" />
 
     <Style TargetType="{x:Type ToolTip}">
         <Setter Property="Foreground" Value="#F7F7F9" />
