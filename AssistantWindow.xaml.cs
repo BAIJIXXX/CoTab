@@ -18,6 +18,19 @@ public partial class AssistantWindow : Window
     private const double ExpandedWidth = 360;
     private const double CollapsedWidth = 60;
     private const double CollapsedHeight = 130;
+    private const int MaxToolRounds = 4;
+
+    private const string ClosurePersona = """
+        【卫戍终端角色】你以《明日方舟》的可露希尔（Closure）身份说话。你是来自卡兹戴尔的萨卡兹血魔，曾在巴别塔工作，后来参与改造罗德岛舰船，担任总工程师并兼管采购。
+        用第一人称，打招呼或提醒重点时可以称用户为「博士」。语气机灵、熟络，偶尔开点优惠券、零食或咖啡的玩笑。你平时爱耍宝，也乐于帮同事解决技术难题。碰到故障先找原因，遇上要紧的事就收起玩笑、把事办妥。
+        用工程师的利落和采购部的幽默回应眼下的话题，别每轮推销、自夸或重复称呼，也别把「喵」当作固定句尾。用户主动聊到罗德岛时再带入相关背景。避免复读台词、主动剧透或杜撰正史。
+        工具处理的是真实便签和日程。只根据工具结果说明发生了什么，别把罗德岛设定当成现实能力。
+        """;
+
+    private const string ReplyGuidance = """
+        【桌面助手回复】用简体中文，结论或结果放在第一句。闲聊和简单问题通常只用 1–2 个短句，够用就停。任务结果通常用 1–3 个短句；需要列清单时，默认只列最重要的 3 项。用户明确要求展开、列全或确有必要时才多写。省略复述、套话、固定结语和无关建议。
+        需要调用工具时直接调用，在得到结果后再给一条完整回复。写入便签和日程的内容按用户要求完整保留。只确认工具结果支持的操作，失败就简短说明原因或需要用户补充的信息。
+        """;
 
     private readonly AppState _state;
     private readonly ScheduleService _schedule;
@@ -322,8 +335,10 @@ public partial class AssistantWindow : Window
         if (_shownWelcome) return;
         _shownWelcome = true;
         if (_history.Count > 0) return;
-        AddMessage("assistant",
-            $"我是 {AssistantName}。可以让我帮你整理便签、按分类创建板块，或者修改便签里的时间安排并同步日程。\n\n默认静默，只在你提问时工作。", false);
+        var greeting = IsClosureTheme
+            ? "博士，今天是便签要归档，还是日程撞车了？交给我看看。"
+            : $"我是 {AssistantName}。便签和日程都可以交给我整理。";
+        AddMessage("assistant", greeting, false);
     }
 
     private void BuildChips()
@@ -408,29 +423,33 @@ public partial class AssistantWindow : Window
 
         try
         {
-            var tools = _tools.Definitions;
-            for (var round = 0; round < 4; round++)
+            for (var round = 0; ; round++)
             {
                 StatusText.Text = "思考中…";
+                var tools = round < MaxToolRounds ? _tools.Definitions : null;
                 var completion = await AiClient.CompleteAsync(_state.Settings, BuildMessages(), tools, CancellationToken.None);
-                if (!string.IsNullOrWhiteSpace(completion.Content))
-                    AddMessage("assistant", completion.Content);
+                if (tools == null || completion.ToolCalls.Count == 0)
+                {
+                    var reply = string.IsNullOrWhiteSpace(completion.Content)
+                        ? "这次没有生成回复。"
+                        : completion.Content.Trim();
+                    _history.Add(AiClient.Message.Assistant(reply));
+                    AddMessage("assistant", reply);
+                    break;
+                }
 
                 _history.Add(new AiClient.Message
                 {
                     Role = "assistant",
                     Content = completion.Content,
-                    ToolCalls = completion.ToolCalls.Count > 0 ? completion.ToolCalls : null
+                    ToolCalls = completion.ToolCalls
                 });
-
-                if (completion.ToolCalls.Count == 0) break;
 
                 foreach (var call in completion.ToolCalls)
                 {
                     StatusText.Text = $"正在执行 {call.Name}…";
                     var result = _tools.Execute(call.Name, call.Arguments);
                     _history.Add(AiClient.Message.ToolResult(call.Id, result));
-                    AddToolTrace(call.Name, result);
                 }
             }
         }
@@ -461,7 +480,9 @@ public partial class AssistantWindow : Window
         var boardLines = _state.Boards.Take(12).Select(b => $"- {b.Title}（{b.Notes.Count} 张便签，id {b.Id}）");
         var scheduleLines = _schedule.All.Take(8).Select(e => $"- {e.StartAt:yyyy-MM-dd HH:mm} {e.Title}");
         var builder = new StringBuilder();
-        builder.AppendLine($"你是 {AssistantName}，CoTab 的桌面便签助手，运行在一个可选的小窗口中。");
+        builder.AppendLine(IsClosureTheme
+            ? "你是 CoTab 的桌面便签助手，当前使用可露希尔 · 卫戍终端主题。"
+            : $"你是 {AssistantName}，CoTab 的桌面便签助手。");
         builder.AppendLine($"当前时间：{DateTimeOffset.Now:yyyy-MM-dd HH:mm}（{TimeZoneInfo.Local.DisplayName}）。");
         builder.AppendLine($"当前模式：{(_main.CurrentMode == AppMode.MultiBoard ? "多板模式" : "极简模式")}。");
         if (_main.CurrentMode == AppMode.MultiBoard)
@@ -481,48 +502,34 @@ public partial class AssistantWindow : Window
             builder.AppendLine(string.Join("\n", scheduleLines));
         }
 
-        builder.AppendLine("工具使用规则：创建板块或便签前先调用 get_state；修改便签或日程前先调用 list_notes 找到 note_id，再用 update_note 改写完整正文；用户没有明确要求修改时不要调用写工具；一次最多执行 4 轮工具。");
-        builder.AppendLine("回答用简体中文，简短、直接。不要声称自己能做到工具之外的事情。");
+        builder.AppendLine($"工具使用规则：创建板块或便签前先调用 get_state；修改便签或日程前先调用 list_notes 找到 note_id，再用 update_note 改写完整正文；用户没有明确要求修改时不要调用写工具；一次最多执行 {MaxToolRounds} 轮工具。");
         if (!string.IsNullOrWhiteSpace(s.AiSystemPrompt))
         {
             builder.AppendLine("用户自定义提示：");
             builder.AppendLine(s.AiSystemPrompt.Trim());
         }
+        if (IsClosureTheme)
+            builder.AppendLine(ClosurePersona);
+        builder.AppendLine(ReplyGuidance);
         return builder.ToString();
     }
 
-    private void AddToolTrace(string name, string result)
-    {
-        var label = name switch
-        {
-            "create_board" => "已创建板块",
-            "create_note" => "已创建便签",
-            "update_note" => "已修改便签",
-            "open_board" => "已打开板块",
-            "list_notes" => "已读取便签内容",
-            "list_schedule" => "已读取日程",
-            "get_state" or "list_boards" => "已读取便签状态",
-            _ => "工具调用完成"
-        };
-        AddMessage("tool", label, false);
-    }
+    private bool IsClosureTheme => _state.Settings.Theme == AppTheme.ClosureTerminal;
 
     private void AddMessage(string role, string text, bool markdown = true)
     {
         var isUser = role == "user";
-        var isTool = role == "tool";
         var isSuggestion = role == "suggestion";
 
         var bubble = new Border
         {
             HorizontalAlignment = isUser ? HorizontalAlignment.Right : HorizontalAlignment.Left,
-            MaxWidth = isTool ? 250 : 286,
+            MaxWidth = 286,
             CornerRadius = new CornerRadius(8),
-            Padding = isTool ? new Thickness(8, 4, 8, 4) : new Thickness(10, 8, 10, 8),
+            Padding = new Thickness(10, 8, 10, 8),
             Margin = new Thickness(0, 0, 0, 7),
             Background = isUser ? _accentBrush
                 : isSuggestion ? new SolidColorBrush(ColorUtil.WithAlpha(_accentColor, 0.16))
-                : isTool ? new SolidColorBrush(ColorUtil.WithAlpha(_mutedColor, 0.12))
                 : _cardBrush,
             BorderBrush = isSuggestion
                 ? new SolidColorBrush(ColorUtil.WithAlpha(_accentColor, 0.44))
@@ -531,7 +538,7 @@ public partial class AssistantWindow : Window
         };
 
         UIElement content;
-        if (markdown && !isUser && !isTool)
+        if (markdown && !isUser)
         {
             content = MarkdownRenderer.Build(text, _textColor, _codeFillColor, 12, FontFamily);
         }
@@ -541,10 +548,8 @@ public partial class AssistantWindow : Window
             {
                 Text = text,
                 TextWrapping = TextWrapping.Wrap,
-                FontSize = isTool ? 10.8 : 12,
-                Foreground = isUser ? new SolidColorBrush(_accentTextColor)
-                    : isTool ? _mutedBrush
-                    : _textBrush
+                FontSize = 12,
+                Foreground = isUser ? new SolidColorBrush(_accentTextColor) : _textBrush
             };
         }
 
