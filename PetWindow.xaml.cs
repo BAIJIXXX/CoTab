@@ -48,8 +48,6 @@ public partial class PetWindow : Window
     private bool _dragging;
     private bool _pressed;
     private Point _pressScreen;
-    private double _pressLeft;
-    private double _pressTop;
 
     public PetWindow(AppState state, Action onMoved)
     {
@@ -155,34 +153,42 @@ public partial class PetWindow : Window
         var height = ActualHeight > 0 ? ActualHeight : Height;
         Left = rightSide ? workArea.Right - width - 24 : workArea.Left + 24;
         Top = workArea.Bottom - height - 24;
+        ClampToScreen();
     }
 
     private void RestorePosition()
     {
         var settings = _state.Settings;
-        if (settings.PetHasPosition)
-        {
-            Left = settings.PetLeft;
-            Top = settings.PetTop;
-            ClampToScreen();
-        }
-        else
-        {
-            var work = SystemParameters.WorkArea;
-            PlaceNear(work, rightSide: true);
-        }
+        if (!settings.PetHasPosition || !settings.PetPositionWpf) return;
+
+        Left = settings.PetLeft;
+        Top = settings.PetTop;
+        ClampToScreen();
     }
 
     private void ClampToScreen()
     {
+        // Keep everything in WPF DIPs. DragMove already runs in the window's
+        // per-monitor coordinate space; mixing physical pixels with Left/Top is
+        // what made the pet end up below the desktop after crossing monitors.
+        var width = ActualWidth > 0 ? ActualWidth : Width;
+        var height = ActualHeight > 0 ? ActualHeight : Height;
         var left = SystemParameters.VirtualScreenLeft;
         var top = SystemParameters.VirtualScreenTop;
         var right = left + SystemParameters.VirtualScreenWidth;
         var bottom = top + SystemParameters.VirtualScreenHeight;
-        var width = ActualWidth > 0 ? ActualWidth : Width;
-        var height = ActualHeight > 0 ? ActualHeight : Height;
+
         Left = Math.Clamp(Left, left, Math.Max(left, right - width));
         Top = Math.Clamp(Top, top, Math.Max(top, bottom - height));
+    }
+
+    public void SaveCurrentPosition()
+    {
+        _state.Settings.PetHasPosition = true;
+        _state.Settings.PetPositionPixels = false;
+        _state.Settings.PetPositionWpf = true;
+        _state.Settings.PetLeft = Left;
+        _state.Settings.PetTop = Top;
     }
 
     private void LoadManifest()
@@ -428,26 +434,45 @@ public partial class PetWindow : Window
         _pressed = true;
         _dragging = false;
         _pressScreen = PointToScreen(e.GetPosition(this));
-        _pressLeft = Left;
-        _pressTop = Top;
         CaptureMouse();
         e.Handled = true;
     }
 
     private void Pet_MouseMove(object sender, MouseEventArgs e)
     {
-        if (!_pressed || e.LeftButton != MouseButtonState.Pressed) return;
+        if (!_pressed || _dragging || e.LeftButton != MouseButtonState.Pressed) return;
 
         var current = PointToScreen(e.GetPosition(this));
         var dx = current.X - _pressScreen.X;
         var dy = current.Y - _pressScreen.Y;
+        if (Math.Abs(dx) + Math.Abs(dy) < DragThreshold) return;
 
-        if (!_dragging && Math.Abs(dx) + Math.Abs(dy) < DragThreshold) return;
+        // Let Windows own the drag. Manual PointToScreen math breaks when the
+        // window crosses monitors with different DPI scales, and capture can be
+        // lost at that boundary, leaving the pet at an off-screen position.
         _dragging = true;
+        ReleaseMouseCapture();
+        try
+        {
+            DragMove();
+        }
+        catch (InvalidOperationException)
+        {
+            // The button was released before the native drag started.
+        }
+        finally
+        {
+            _pressed = false;
+            _dragging = false;
+            FinishPetMove();
+        }
+    }
 
-        var dpi = VisualTreeHelper.GetDpi(this);
-        Left = _pressLeft + dx / dpi.DpiScaleX;
-        Top = _pressTop + dy / dpi.DpiScaleY;
+    private void FinishPetMove()
+    {
+        ClampToScreen();
+        SaveCurrentPosition();
+        _onMoved();
     }
 
     private void Pet_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
@@ -462,6 +487,7 @@ public partial class PetWindow : Window
             _dragging = false;
             ClampToScreen();
             _state.Settings.PetHasPosition = true;
+            _state.Settings.PetPositionWpf = true;
             _state.Settings.PetLeft = Left;
             _state.Settings.PetTop = Top;
             _onMoved();
@@ -497,3 +523,4 @@ public partial class PetWindow : Window
         public string? Sheet { get; set; }
     }
 }
+

@@ -76,6 +76,10 @@ public sealed class SettingsModel
     public bool PetEnabled { get; set; }
     public bool PetMusicEnabled { get; set; }
     public bool PetHasPosition { get; set; }
+    // Kept only so old state files can be recognized and reset once. New pet
+    // positions are WPF DIPs, which survive per-monitor DPI changes.
+    public bool PetPositionPixels { get; set; }
+    public bool PetPositionWpf { get; set; }
     public double PetLeft { get; set; }
     public double PetTop { get; set; }
 

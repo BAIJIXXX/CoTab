@@ -141,6 +141,15 @@ public static class StateStore
         if (!Enum.IsDefined(s.CloseAction)) s.CloseAction = CloseAction.MinimizeToTray;
         s.PanelOpacity = Math.Clamp(s.PanelOpacity, 0.18, 1.0);
         s.BackgroundImageOpacity = Math.Clamp(s.BackgroundImageOpacity, 0.15, 1.0);
+        // Older pet positions were WPF DIPs; they are ambiguous across mixed-DPI
+        // monitors. Let the pet start at its default spot once, then store pixels.
+        // Older builds stored physical pixels or used ambiguous drag math. Reset
+        // those saved positions once; new pet positions are explicitly WPF DIPs.
+        if (!s.PetPositionWpf || s.PetPositionPixels)
+        {
+            s.PetHasPosition = false;
+            s.PetPositionPixels = false;
+        }
         s.PanelColor = NormalizeColor(s.PanelColor, "#FFFFFF");
         s.SettingsColor = NormalizeColor(s.SettingsColor, "#3B3C42");
         s.CloseColor = NormalizeColor(s.CloseColor, "#3B3C42");

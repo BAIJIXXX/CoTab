@@ -3150,9 +3150,13 @@ public partial class MainWindow : Window
         // on it belongs to the user: the board never moves it again.
         if (!_state.Settings.PetHasPosition)
         {
-            var work = ScreenUtil.GetWorkAreaDip(this);
+            // Default to the primary monitor even when the saved main window
+            // state is off-screen or on a secondary monitor. Otherwise a stale
+            // window position can make the first pet placement invisible.
+            var work = SystemParameters.WorkArea;
             _petWindow.PlaceNear(work, rightSide: _dockEdge != DockEdge.Left);
             _state.Settings.PetHasPosition = true;
+            _state.Settings.PetPositionWpf = true;
             _state.Settings.PetLeft = _petWindow.Left;
             _state.Settings.PetTop = _petWindow.Top;
         }
