@@ -489,11 +489,11 @@ public partial class AssistantWindow : Window
         {
             builder.AppendLine("现有板块：");
             builder.AppendLine(boardLines.Any() ? string.Join("\n", boardLines) : "- 暂无板块");
-            builder.AppendLine("你可以调用 create_board 创建板块，调用 create_note 在指定 board_id 或当前板块创建便签，调用 update_note 修改已有便签。");
+            builder.AppendLine("你可以调用 create_board 创建板块，调用 create_note 在指定 board_id 或当前板块创建便签，调用 update_note 修改已有便签，调用 delete_note 删除便签。");
         }
         else
         {
-            builder.AppendLine("极简模式没有子板，可使用 create_note 创建便签、update_note 修改便签。");
+            builder.AppendLine("极简模式没有子板，可使用 create_note 创建便签、update_note 修改便签、delete_note 删除便签。");
         }
 
         if (scheduleLines.Any())
@@ -502,7 +502,8 @@ public partial class AssistantWindow : Window
             builder.AppendLine(string.Join("\n", scheduleLines));
         }
 
-        builder.AppendLine($"工具使用规则：创建板块或便签前先调用 get_state；修改便签或日程前先调用 list_notes 找到 note_id，再用 update_note 改写完整正文；用户没有明确要求修改时不要调用写工具；一次最多执行 {MaxToolRounds} 轮工具。");
+        builder.AppendLine("便签里的日程必须使用规范行，不能写“明天下午两点”这类模糊时间。有具体时间写：@日程 2026-12-06 14:30 产品评审会；只有日期写：@日程 2026-12-06 全天 交报告。");
+        builder.AppendLine($"工具使用规则：创建板块或便签前先调用 get_state；修改或删除便签前先调用 list_notes 找到 note_id；用户没有明确要求修改或删除时不要调用写工具；一次最多执行 {MaxToolRounds} 轮工具。");
         if (!string.IsNullOrWhiteSpace(s.AiSystemPrompt))
         {
             builder.AppendLine("用户自定义提示：");

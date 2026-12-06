@@ -560,6 +560,84 @@ public partial class MainWindow
         });
     }
 
+    public string AiDeleteNote(string? noteId, string? boardId)
+    {
+        if (string.IsNullOrWhiteSpace(noteId))
+            return Error("请提供要删除的便签 id；先调用 list_notes 获取。");
+
+        NoteModel? note = null;
+        SubBoardModel? board = null;
+        if (IsMultiBoard)
+        {
+            if (!string.IsNullOrWhiteSpace(boardId))
+            {
+                board = FindBoard(boardId);
+                if (board == null) return Error("没有找到这个板块。");
+                note = board.Notes.FirstOrDefault(n =>
+                    string.Equals(n.Id, noteId, StringComparison.OrdinalIgnoreCase));
+            }
+            else
+            {
+                foreach (var candidate in _state.Boards)
+                {
+                    note = candidate.Notes.FirstOrDefault(n =>
+                        string.Equals(n.Id, noteId, StringComparison.OrdinalIgnoreCase));
+                    if (note != null) { board = candidate; break; }
+                }
+            }
+        }
+        else
+        {
+            note = _state.Notes.FirstOrDefault(n =>
+                string.Equals(n.Id, noteId, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (note == null)
+            return Error("没有找到这张便签。请先调用 list_notes 或 get_state 确认 id。");
+
+        var displayed = IsMultiBoard
+            ? board != null && ReferenceEquals(board, _activeBoard)
+            : true;
+        var control = displayed
+            ? _notes.FirstOrDefault(c => ReferenceEquals(c.Model, note))
+            : null;
+
+        if (control != null)
+        {
+            DeleteNote(control, offerUndo: true);
+        }
+        else
+        {
+            var ownerNotes = board?.Notes ?? _state.Notes;
+            if (!ownerNotes.Remove(note))
+                return Error("便签已经被删除。");
+
+            _schedule.RemoveForNote(note.Id, out _);
+            _undoAction = () => RestoreDeletedNote(note, ownerNotes);
+            ShowToast("便签已删除 · 点击此处撤销", _undoAction);
+            UpdateBoardHeader();
+            UpdateEmptyHint();
+            if (IsMultiBoard)
+            {
+                BuildBoardHome();
+                BuildBoardRail();
+            }
+            QueueSave();
+        }
+
+        UpdateBoardHeader();
+        _assistantWindow?.RefreshSchedule();
+        return JsonSerializer.Serialize(new
+        {
+            ok = true,
+            deleted = true,
+            noteId = note.Id,
+            boardId = board?.Id,
+            boardTitle = board?.Title,
+            undoAvailable = true
+        });
+    }
+
     private SubBoardModel? FindBoard(string idOrTitle) =>
         _state.Boards.FirstOrDefault(b =>
             string.Equals(b.Id, idOrTitle, StringComparison.OrdinalIgnoreCase) ||

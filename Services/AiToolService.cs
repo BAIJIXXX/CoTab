@@ -41,6 +41,7 @@ public sealed class AiToolService
                 "create_board" => _main.AiCreateBoard(Text("title"), Text("color")),
                 "create_note" => _main.AiCreateNote(Text("content"), Text("board_id"), Flag("markdown", true)),
                 "update_note" => _main.AiUpdateNote(Text("note_id"), Text("content"), OptionalFlag("markdown"), Text("board_id")),
+                "delete_note" => _main.AiDeleteNote(Text("note_id"), Text("board_id")),
                 "open_board" => _main.AiOpenBoard(Text("board_id")),
                 _ => JsonSerializer.Serialize(new { ok = false, error = $"未知工具: {name}" })
             });
@@ -102,7 +103,7 @@ public sealed class AiToolService
                 "在极简模式的便签板，或多板模式指定/当前板块中创建一张便签。内容支持 Markdown。",
                 new Dictionary<string, object>
                 {
-                    ["content"] = new { type = "string", description = "便签正文，支持 Markdown" },
+                    ["content"] = new { type = "string", description = "便签正文，支持 Markdown。若含日程，必须单独写一行标准格式：@日程 yyyy-MM-dd HH:mm 标题；只有日期时写 @日程 yyyy-MM-dd 全天 标题" },
                     ["board_id"] = new { type = "string", description = "可选，板块 id 或板块标题；多板模式下省略时使用当前板块" },
                     ["markdown"] = new { type = "boolean", description = "是否按 Markdown 渲染，默认 true" }
                 },
@@ -114,7 +115,7 @@ public sealed class AiToolService
                     ["board_id"] = new { type = "string", description = "可选，板块 id 或标题" }
                 }),
             Tool("update_note",
-                "修改一张已有便签的正文（支持 Markdown）。改完后 CoTab 会自动重新识别便签中的时间安排并更新日程提醒。修改日程应通过修改便签正文完成。",
+                "修改一张已有便签的正文（支持 Markdown）。改完后 CoTab 会自动重新识别便签中的时间安排并更新日程提醒。日程必须写成规范行：@日程 yyyy-MM-dd HH:mm 标题，或 @日程 yyyy-MM-dd 全天 标题。",
                 new Dictionary<string, object>
                 {
                     ["note_id"] = new { type = "string", description = "要修改的便签 id，先用 list_notes/get_state 获取" },
@@ -123,6 +124,14 @@ public sealed class AiToolService
                     ["board_id"] = new { type = "string", description = "可选，多板模式下便签所属板块；不确定时可省略，会自动搜索" }
                 },
                 new[] { "note_id", "content" }),
+            Tool("delete_note",
+                "删除一张已有便签，并同时移除这张便签识别出的日程提醒。只在用户明确要求删除便签时调用；先用 list_notes 获取准确的 note_id。",
+                new Dictionary<string, object>
+                {
+                    ["note_id"] = new { type = "string", description = "要删除的便签 id，先用 list_notes/get_state 获取" },
+                    ["board_id"] = new { type = "string", description = "可选，多板模式下便签所属板块；不确定时可省略，会自动搜索" }
+                },
+                new[] { "note_id" }),
             Tool("open_board",
                 "打开一个子板，让用户直接看到它。",
                 new Dictionary<string, object>

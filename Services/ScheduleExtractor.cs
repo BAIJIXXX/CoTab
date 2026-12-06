@@ -47,6 +47,20 @@ public static class ScheduleExtractor
         @"提前\s*(?<n>\d{1,3})\s*(?<unit>分钟|分|小时|钟头)",
         RegexOptions.Compiled);
 
+    // Canonical line used by the assistant and by users who want deterministic
+    // parsing:
+    //   @日程 2026-12-06 14:30 产品评审会
+    //   @日程 2026-12-06 全天 交报告
+    // It intentionally requires an ISO-like date so natural-language parsing
+    // never has to guess how the AI phrased its output.
+    private static readonly Regex CanonicalEvent = new(
+        @"^\s*(?:(?:[-*+•])\s+)?(?:@|＠)?\s*日程\s*[:：]?\s*(?<y>\d{4})\s*[-/.]\s*(?<m>\d{1,2})\s*[-/.]\s*(?<d>\d{1,2})\s*[日号]?(?:\s+(?<hh>\d{1,2})\s*[:：]\s*(?<mm>\d{2}))?(?:\s+(?<allday>全天))?\s+(?<title>.+)$",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    private static readonly Regex DirectivePrefix = new(
+        @"^\s*(?:@|＠)?\s*日程\s*[:：]?\s*",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
     private static readonly Regex TitleLeadDate = new(
         @"^\s*(?:(?:大后天|后天|明天|今天|今晚|明晚|明早|今早)|(?:下下|下|本|这)?\s*(?:周|星期|礼拜)\s*[一二三四五六日天]|(?:\d{4})\s*[-/.年]\s*\d{1,2}\s*[-/.月]\s*\d{1,2}\s*[日号]?|\d{1,2}\s*月\s*\d{1,2}\s*[日号]?|\d{1,2}\s*[/.]\s*\d{1,2})\s*",
         RegexOptions.Compiled);
@@ -69,6 +83,46 @@ public static class ScheduleExtractor
         {
             var line = CleanLine(raw);
             if (line.Length < 2 || line.Length > 200) continue;
+
+            var canonical = CanonicalEvent.Match(line);
+            if (canonical.Success &&
+                int.TryParse(canonical.Groups["y"].Value, out var cy) &&
+                int.TryParse(canonical.Groups["m"].Value, out var cmo) &&
+                int.TryParse(canonical.Groups["d"].Value, out var cd))
+            {
+                var canonicalDate = SafeDate(cy, cmo, cd);
+                if (canonicalDate is null) continue;
+
+                var hasTime = false;
+                var hour = 9;
+                var minute = 0;
+                if (canonical.Groups["hh"].Success &&
+                    int.TryParse(canonical.Groups["hh"].Value, out var ch) &&
+                    int.TryParse(canonical.Groups["mm"].Value, out var cmin) &&
+                    ch is >= 0 and <= 23 && cmin is >= 0 and <= 59)
+                {
+                    hour = ch;
+                    minute = cmin;
+                    hasTime = true;
+                }
+
+                var canonicalLocal = new DateTime(canonicalDate.Value.Year, canonicalDate.Value.Month,
+                    canonicalDate.Value.Day, hour, minute, 0, DateTimeKind.Local);
+                var canonicalStart = new DateTimeOffset(canonicalLocal);
+                if (canonicalStart < now.AddDays(-1) || canonicalStart > now.AddYears(5)) continue;
+
+                var canonicalTitle = canonical.Groups["title"].Value.Trim();
+                canonicalTitle = TitleReminderTail.Replace(canonicalTitle, string.Empty, 1).Trim();
+                canonicalTitle = canonicalTitle.Trim(' ', '-', '*', '>', '#', '•', '·', '\t', ':', '：');
+                if (canonicalTitle.Length == 0) canonicalTitle = "日程";
+                if (canonicalTitle.Length > 100) canonicalTitle = canonicalTitle[..100].Trim();
+
+                if (!drafts.Any(d => d.StartAt == canonicalStart && d.Title == canonicalTitle))
+                    drafts.Add(new Draft(canonicalTitle, canonicalStart,
+                        ParseReminderMinutes(line, defaultReminderMinutes), hasTime));
+                continue;
+            }
+
             if (!LooksTemporal(line)) continue;
 
             var reminder = ParseReminderMinutes(line, defaultReminderMinutes);
@@ -102,7 +156,8 @@ public static class ScheduleExtractor
 
     private static string CleanTitle(string line)
     {
-        var title = TitleLeadDate.Replace(line, string.Empty, 1);
+        var title = DirectivePrefix.Replace(line, string.Empty, 1);
+        title = TitleLeadDate.Replace(title, string.Empty, 1);
         title = TitleLeadTime.Replace(title, string.Empty, 1);
         title = TitleReminderTail.Replace(title, string.Empty, 1);
         title = title.Trim(' ', '-', '*', '>', '#', '•', '·', '\t', ':', '：');
