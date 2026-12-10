@@ -226,7 +226,11 @@
             <Border x:Name="PanelEdge" CornerRadius="{StaticResource PanelCornerRadius}" BorderThickness="1" IsHitTestVisible="False"
                     BorderBrush="{DynamicResource PanelBorderBrush}" />
 
-            <Grid x:Name="ContentRoot" Margin="12">
+            <Grid x:Name="ContentRoot" Margin="12" AllowDrop="True"
+                  PreviewDragEnter="ContentRoot_PreviewDragEnter"
+                  PreviewDragOver="ContentRoot_PreviewDragOver"
+                  PreviewDragLeave="ContentRoot_PreviewDragLeave"
+                  PreviewDrop="ContentRoot_PreviewDrop">
                 <Canvas x:Name="NotesCanvas" Background="Transparent" ClipToBounds="True" />
 
                 <Grid x:Name="MultiBoardLayer" Visibility="Collapsed">
@@ -632,6 +636,16 @@
                                         Background="#E8544A" Foreground="#FFFFFF" Click="ConfirmDelete_Click" />
                             </StackPanel>
                         </StackPanel>
+                    </Border>
+                </Border>
+
+                <Border x:Name="DropImportOverlay" CornerRadius="{StaticResource PanelCornerRadius}"
+                        Background="#22000000" BorderBrush="#99FFFFFF" BorderThickness="1.5"
+                        IsHitTestVisible="False" Visibility="Collapsed">
+                    <Border HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Background="#E8202126" CornerRadius="8" Padding="16,10">
+                        <TextBlock x:Name="DropImportText" Text="松开以导入为新便签"
+                                   Foreground="#F4F4F6" FontSize="12.5" FontWeight="SemiBold" />
                     </Border>
                 </Border>
 

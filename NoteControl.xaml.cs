@@ -80,6 +80,8 @@ public partial class NoteControl : UserControl
 
     public bool IsEditing => _editing;
 
+    public string CurrentText => _editing ? (Editor.Text ?? string.Empty) : (Model.Text ?? string.Empty);
+
     public event EventHandler? Changed;
     public event EventHandler? Activated;
     public event EventHandler? EditStarted;
@@ -87,6 +89,7 @@ public partial class NoteControl : UserControl
     public event EventHandler? DragMoved;
     public event EventHandler? DragFinished;
     public event EventHandler? DeleteRequested;
+    public event EventHandler<bool>? ExportRequested;
 
     public void Activate()
     {
@@ -232,6 +235,19 @@ public partial class NoteControl : UserControl
         _markdownItem = new MenuItem { Header = "Markdown 模式", IsCheckable = true, StaysOpenOnClick = false };
         _markdownItem.Click += (_, _) => SetMarkdown(true);
         _menu.Items.Add(_markdownItem);
+
+        _menu.Items.Add(new Separator());
+
+        var exportMenu = new MenuItem { Header = "导出便签" };
+        var exportMdItem = new MenuItem { Header = "Markdown (.md)" };
+        exportMdItem.Click += (_, _) => ExportRequested?.Invoke(this, true);
+        exportMenu.Items.Add(exportMdItem);
+
+        var exportTxtItem = new MenuItem { Header = "纯文本 (.txt)" };
+        exportTxtItem.Click += (_, _) => ExportRequested?.Invoke(this, false);
+        exportMenu.Items.Add(exportTxtItem);
+
+        _menu.Items.Add(exportMenu);
 
         _menu.Items.Add(new Separator());
 

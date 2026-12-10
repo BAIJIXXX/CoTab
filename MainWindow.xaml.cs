@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.IO;
+using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -690,6 +691,7 @@ public partial class MainWindow : Window
         };
         note.DragFinished += (_, _) => FinishNoteDrag(note);
         note.DeleteRequested += (_, _) => RequestDelete(note);
+        note.ExportRequested += (_, isMarkdown) => ExportNote(note, isMarkdown);
         note.Activated += (_, _) => { };
 
         note.ContextMenuOpening += (_, _) =>
@@ -749,6 +751,222 @@ public partial class MainWindow : Window
         UpdateEmptyHint();
         QueueSave();
         note.BeginEdit();
+    }
+
+    private void ExportNote(NoteControl note, bool isMarkdown)
+    {
+        var content = note.CurrentText;
+        var extension = isMarkdown ? ".md" : ".txt";
+        var dialog = new SaveFileDialog
+        {
+            Title = isMarkdown ? "导出为 Markdown" : "导出为纯文本",
+            Filter = isMarkdown
+                ? "Markdown 文件 (*.md)|*.md|所有文件 (*.*)|*.*"
+                : "纯文本文件 (*.txt)|*.txt|所有文件 (*.*)|*.*",
+            DefaultExt = extension,
+            AddExtension = true,
+            FileName = SuggestExportFileName(content) + extension
+        };
+
+        _suppressAutoHide = true;
+        _autoHideTimer.Stop();
+        bool? result;
+        try
+        {
+            result = dialog.ShowDialog(this);
+        }
+        finally
+        {
+            _suppressAutoHide = false;
+            ScheduleAutoHide(1.2);
+        }
+
+        if (result != true) return;
+
+        try
+        {
+            File.WriteAllText(dialog.FileName, content, new UTF8Encoding(false));
+            ShowToast($"已导出 {Path.GetFileName(dialog.FileName)}");
+        }
+        catch (Exception ex)
+        {
+            ShowToast("导出失败：" + ex.Message);
+        }
+    }
+
+    private static string SuggestExportFileName(string content)
+    {
+        var invalidChars = Path.GetInvalidFileNameChars();
+        foreach (var rawLine in content.Split(new[] { "\r\n", "\n", "\r" }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var line = rawLine.Trim().TrimStart('#', '*', '-', '>', '`', ' ');
+            if (string.IsNullOrWhiteSpace(line)) continue;
+
+            var clean = new string(line.Where(c => !invalidChars.Contains(c)).ToArray()).Trim();
+            if (clean.Length == 0) continue;
+            return clean.Length > 32 ? clean[..32].TrimEnd() : clean;
+        }
+        return "便签";
+    }
+
+    private bool CanImportDroppedFiles()
+        => !_isCollapsed
+           && !_settingsOpen
+           && ConfirmOverlay.Visibility != Visibility.Visible
+           && !(IsMultiBoard && !IsBoardOpen);
+
+    private static List<string> GetSupportedNoteFiles(IDataObject? data)
+    {
+        var result = new List<string>();
+        if (data == null || !data.GetDataPresent(DataFormats.FileDrop)) return result;
+        if (data.GetData(DataFormats.FileDrop) is not string[] paths) return result;
+
+        foreach (var path in paths)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) continue;
+            var ext = Path.GetExtension(path);
+            if (string.Equals(ext, ".md", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(ext, ".markdown", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(ext, ".txt", StringComparison.OrdinalIgnoreCase))
+            {
+                result.Add(path);
+            }
+        }
+        return result;
+    }
+
+    private void ContentRoot_PreviewDragEnter(object sender, DragEventArgs e)
+        => HandleFileDrag(e);
+
+    private void ContentRoot_PreviewDragOver(object sender, DragEventArgs e)
+        => HandleFileDrag(e);
+
+    private void HandleFileDrag(DragEventArgs e)
+    {
+        var files = GetSupportedNoteFiles(e.Data);
+        if (files.Count == 0) return;
+
+        e.Handled = true;
+        _autoHideTimer.Stop();
+
+        if (!CanImportDroppedFiles())
+        {
+            e.Effects = DragDropEffects.None;
+            DropImportOverlay.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        e.Effects = DragDropEffects.Copy;
+        DropImportText.Text = files.Count == 1
+            ? $"松开以导入 {Path.GetFileName(files[0])}"
+            : $"松开以导入 {files.Count} 个文件为便签";
+        DropImportOverlay.Visibility = Visibility.Visible;
+    }
+
+    private void ContentRoot_PreviewDragLeave(object sender, DragEventArgs e)
+    {
+        DropImportOverlay.Visibility = Visibility.Collapsed;
+        ScheduleAutoHide(1.2);
+    }
+
+    private void ContentRoot_PreviewDrop(object sender, DragEventArgs e)
+    {
+        DropImportOverlay.Visibility = Visibility.Collapsed;
+        var files = GetSupportedNoteFiles(e.Data);
+        if (files.Count == 0) return;
+
+        e.Handled = true;
+        if (!CanImportDroppedFiles()) return;
+
+        ImportNoteFiles(files, e.GetPosition(ActiveCanvas));
+        ScheduleAutoHide(1.2);
+    }
+
+    private void ImportNoteFiles(IReadOnlyList<string> files, Point dropPoint)
+    {
+        var canvas = ActiveCanvas;
+        var canvasWidth = canvas.ActualWidth > 0 ? canvas.ActualWidth : Math.Max(160, Width - 56);
+        var canvasHeight = canvas.ActualHeight > 0 ? canvas.ActualHeight : Math.Max(120, Height - 120);
+        var noteWidth = Math.Clamp(184, 140, Math.Max(140, canvasWidth - 8));
+        var noteHeight = Math.Clamp(184, 110, Math.Max(110, canvasHeight - 8));
+
+        var imported = 0;
+        var failed = 0;
+        for (var i = 0; i < files.Count; i++)
+        {
+            var path = files[i];
+            string text;
+            try
+            {
+                text = ReadNoteFileText(path);
+            }
+            catch
+            {
+                failed++;
+                continue;
+            }
+
+            var ext = Path.GetExtension(path);
+            var isMarkdown = string.Equals(ext, ".md", StringComparison.OrdinalIgnoreCase)
+                             || string.Equals(ext, ".markdown", StringComparison.OrdinalIgnoreCase);
+
+            var offset = imported * 24;
+            var model = new NoteModel
+            {
+                Text = text,
+                Width = noteWidth,
+                Height = noteHeight,
+                FillColor = _state.Settings.NoteFillColor,
+                FontColor = _state.Settings.NoteFontColor,
+                Markdown = isMarkdown,
+                X = Math.Clamp(dropPoint.X - noteWidth / 2 + offset, 0, Math.Max(0, canvasWidth - noteWidth)),
+                Y = Math.Clamp(dropPoint.Y - noteHeight / 2 + offset, 0, Math.Max(0, canvasHeight - noteHeight))
+            };
+
+            var note = CreateNote(model);
+            Canvas.SetLeft(note, model.X);
+            Canvas.SetTop(note, model.Y);
+            canvas.Children.Add(note);
+            _notes.Add(note);
+            ActiveNoteModels.Add(model);
+            AnimateNoteIn(note, imported * 40);
+            imported++;
+        }
+
+        if (imported > 0)
+        {
+            UpdateBoardHeader();
+            UpdateEmptyHint();
+            QueueSave();
+            QueueScheduleScan();
+        }
+
+        if (imported > 0 && failed == 0)
+        {
+            ShowToast(imported == 1 ? $"已导入 {Path.GetFileName(files[0])}" : $"已导入 {imported} 张便签");
+        }
+        else if (imported > 0)
+        {
+            ShowToast($"已导入 {imported} 张便签，{failed} 个文件读取失败");
+        }
+        else if (failed > 0)
+        {
+            ShowToast("无法读取拖入的文件");
+        }
+    }
+
+    private static string ReadNoteFileText(string path)
+    {
+        try
+        {
+            using var reader = new StreamReader(path, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: true);
+            return reader.ReadToEnd();
+        }
+        catch (DecoderFallbackException)
+        {
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            return File.ReadAllText(path, Encoding.GetEncoding(0));
+        }
     }
 
     private void DeleteNote(NoteControl note, bool offerUndo)
