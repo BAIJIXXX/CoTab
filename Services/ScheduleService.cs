@@ -39,7 +39,9 @@ public sealed class ScheduleService
             return false;
         }
 
-        _state.ScheduleEvents.RemoveAll(e => string.Equals(e.NoteId, note.Id, StringComparison.OrdinalIgnoreCase));
+        _state.ScheduleEvents.RemoveAll(e =>
+            string.Equals(e.NoteId, note.Id, StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(e.Source, "mail", StringComparison.OrdinalIgnoreCase));
         foreach (var draft in drafts)
         {
             _state.ScheduleEvents.Add(new ScheduleEvent
@@ -78,7 +80,8 @@ public sealed class ScheduleService
             }
         }
 
-        var removed = _state.ScheduleEvents.RemoveAll(e => !known.Contains(e.NoteId));
+        var removed = _state.ScheduleEvents.RemoveAll(e =>
+            !string.Equals(e.Source, "mail", StringComparison.OrdinalIgnoreCase) && !known.Contains(e.NoteId));
         return changed || removed > 0;
     }
 

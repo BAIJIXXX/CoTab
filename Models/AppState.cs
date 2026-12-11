@@ -9,6 +9,7 @@ public sealed class AppState
     public List<NoteModel> Notes { get; set; } = new();
     public List<SubBoardModel> Boards { get; set; } = new();
     public List<ScheduleEvent> ScheduleEvents { get; set; } = new();
+    public List<string> ProcessedMailIds { get; set; } = new();
     public WindowModel Window { get; set; } = new();
 }
 
@@ -100,6 +101,18 @@ public sealed class SettingsModel
     public bool AiAutoSchedule { get; set; } = true;
     public bool AiAutoSuggestions { get; set; } = true;
     public int AiReminderMinutes { get; set; } = 15;
+
+    // Fudan cloud mailbox (m.fudan.edu.cn) auto-sync & AI schedule extraction.
+    public bool MailAutoCheckEnabled { get; set; }
+    public string MailAddress { get; set; } = string.Empty;
+    public string MailEncryptedPassword { get; set; } = string.Empty;
+    public string MailImapHost { get; set; } = "mail.m.fudan.edu.cn";
+    public int MailImapPort { get; set; } = 993;
+    public bool MailUseSsl { get; set; } = true;
+    public int MailLookbackDays { get; set; } = 7;
+    public string MailImportantKeywords { get; set; } = "考试,期末,期中,报告,答辩,作业,提交,DDL,截止,研工备忘";
+    public string MailExcludeKeywords { get; set; } = "退订,广告,推广,抽奖,验证码";
+    public string MailCustomRules { get; set; } = string.Empty;
 }
 
 public sealed class ScheduleEvent
@@ -113,6 +126,7 @@ public sealed class ScheduleEvent
     public int ReminderMinutes { get; set; } = 15;
     public bool Notified { get; set; }
     public DateTimeOffset? SnoozeUntil { get; set; }
+    public string Source { get; set; } = "note";
 }
 
 public enum PanelBackgroundStyle

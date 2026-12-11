@@ -45,6 +45,44 @@
             <Setter Property="FontSize" Value="11" />
             <Setter Property="Padding" Value="8,0" />
         </Style>
+        <Style x:Key="SettingsInputStyle" TargetType="{x:Type TextBox}">
+            <Setter Property="Background" Value="#14FFFFFF" />
+            <Setter Property="Foreground" Value="{DynamicResource SettingsTextBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SettingsBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="8,5" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="CaretBrush" Value="{DynamicResource SettingsTextBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type TextBox}">
+                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6">
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SettingsPasswordStyle" TargetType="{x:Type PasswordBox}">
+            <Setter Property="Background" Value="#14FFFFFF" />
+            <Setter Property="Foreground" Value="{DynamicResource SettingsTextBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SettingsBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="8,5" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="CaretBrush" Value="{DynamicResource SettingsTextBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type PasswordBox}">
+                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6">
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="ModeCardStyle" TargetType="{x:Type RadioButton}">
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -607,6 +645,57 @@
                                         HorizontalAlignment="Left" Margin="0,4,0,0" Click="OpenAssistantButton_Click" />
                                 <TextBlock Text="API Key、模型、名称、主题色和提示词在 AI 窗口的“设置”页配置。AI 默认静默，只在你提问时工作。"
                                            Style="{StaticResource SettingsCaption}" TextWrapping="Wrap" Margin="0,7,0,0" />
+
+                                <Border Style="{StaticResource SettingsDivider}" />
+                                <TextBlock Text="复旦云邮箱自动日程（m.fudan.edu.cn）" Style="{StaticResource SettingsSectionTitle}" />
+                                <Grid Height="30">
+                                    <TextBlock Text="启动时自动检查邮箱并分析日程" Style="{StaticResource SettingsLabel}" />
+                                    <CheckBox x:Name="MailAutoCheckSwitch" Style="{StaticResource SwitchStyle}" HorizontalAlignment="Right"
+                                              VerticalAlignment="Center" Checked="MailSetting_Changed" Unchecked="MailSetting_Changed" />
+                                </Grid>
+                                <TextBlock Text="邮箱账号" Style="{StaticResource SettingsCaption}" Margin="0,8,0,4" />
+                                <TextBox x:Name="MailAddressBox" Style="{StaticResource SettingsInputStyle}"
+                                         ToolTip="例如：学号@m.fudan.edu.cn" LostFocus="MailSetting_LostFocus" />
+                                <TextBlock Text="邮箱密码 / 客户端授权码（使用本机 DPAPI 加密保存）" Style="{StaticResource SettingsCaption}" Margin="0,8,0,4" />
+                                <PasswordBox x:Name="MailPasswordBox" Style="{StaticResource SettingsPasswordStyle}"
+                                             PasswordChanged="MailPasswordBox_PasswordChanged" />
+                                <Grid Margin="0,8,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="72" />
+                                        <ColumnDefinition Width="68" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,6,0">
+                                        <TextBlock Text="IMAP 服务器" Style="{StaticResource SettingsCaption}" Margin="0,0,0,4" />
+                                        <TextBox x:Name="MailImapHostBox" Style="{StaticResource SettingsInputStyle}" LostFocus="MailSetting_LostFocus" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="0,0,6,0">
+                                        <TextBlock Text="端口" Style="{StaticResource SettingsCaption}" Margin="0,0,0,4" />
+                                        <TextBox x:Name="MailImapPortBox" Style="{StaticResource SettingsInputStyle}" LostFocus="MailSetting_LostFocus" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="近几天" Style="{StaticResource SettingsCaption}" Margin="0,0,0,4" />
+                                        <TextBox x:Name="MailLookbackDaysBox" Style="{StaticResource SettingsInputStyle}" LostFocus="MailSetting_LostFocus" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="重要日程关键词（命中或属课程进度/研工备忘重点时写入便签）" Style="{StaticResource SettingsCaption}" Margin="0,8,0,4" />
+                                <TextBox x:Name="MailImportantKeywordsBox" Style="{StaticResource SettingsInputStyle}"
+                                         LostFocus="MailSetting_LostFocus" />
+                                <TextBlock Text="排除关键词（仅含这些词且无重要关键词时跳过 AI）" Style="{StaticResource SettingsCaption}" Margin="0,8,0,4" />
+                                <TextBox x:Name="MailExcludeKeywordsBox" Style="{StaticResource SettingsInputStyle}"
+                                         LostFocus="MailSetting_LostFocus" />
+                                <TextBlock Text="额外判断规则（给 AI）" Style="{StaticResource SettingsCaption}" Margin="0,8,0,4" />
+                                <TextBox x:Name="MailCustomRulesBox" Style="{StaticResource SettingsInputStyle}"
+                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="48"
+                                         LostFocus="MailSetting_LostFocus" />
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <Button x:Name="MailTestButton" Content="测试连接" Style="{StaticResource SettingsSecondaryButton}"
+                                            Click="MailTestButton_Click" />
+                                    <Button x:Name="MailSyncNowButton" Content="立即检查邮件" Style="{StaticResource SettingsSecondaryButton}"
+                                            Margin="8,0,0,0" Click="MailSyncNowButton_Click" />
+                                </StackPanel>
+                                <TextBlock x:Name="MailStatusText" Text="" Style="{StaticResource SettingsCaption}"
+                                           TextWrapping="Wrap" Margin="0,6,0,0" />
                                 </StackPanel>
 
                                 <StackPanel x:Name="DataSettingsPanel" Visibility="Collapsed">

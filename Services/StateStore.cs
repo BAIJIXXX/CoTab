@@ -133,6 +133,9 @@ public static class StateStore
         state.Notes ??= new List<NoteModel>();
         state.Boards ??= new List<SubBoardModel>();
         state.ScheduleEvents ??= new List<ScheduleEvent>();
+        state.ProcessedMailIds ??= new List<string>();
+        if (state.ProcessedMailIds.Count > 500)
+            state.ProcessedMailIds = state.ProcessedMailIds.Skip(state.ProcessedMailIds.Count - 500).ToList();
         state.Window ??= new WindowModel();
         state.Version = 2;
 
@@ -168,6 +171,15 @@ public static class StateStore
         s.AiScheduleLaterColor = NormalizeColor(s.AiScheduleLaterColor, "#8C9E86");
         s.AiModel = TrimTo(s.AiModel, 120, "gpt-4o-mini");
         s.AiSystemPrompt = TrimTo(s.AiSystemPrompt, 4000, string.Empty);
+
+        s.MailAddress = TrimTo(s.MailAddress, 200, string.Empty);
+        s.MailEncryptedPassword = TrimTo(s.MailEncryptedPassword, 4000, string.Empty);
+        s.MailImapHost = TrimTo(s.MailImapHost, 200, "mail.m.fudan.edu.cn");
+        if (s.MailImapPort is <= 0 or > 65535) s.MailImapPort = 993;
+        s.MailLookbackDays = Math.Clamp(s.MailLookbackDays, 1, 30);
+        s.MailImportantKeywords = TrimTo(s.MailImportantKeywords, 500, "考试,期末,期中,报告,答辩,作业,提交,DDL,截止,研工备忘");
+        s.MailExcludeKeywords = TrimTo(s.MailExcludeKeywords, 500, "退订,广告,推广,抽奖,验证码");
+        s.MailCustomRules = TrimTo(s.MailCustomRules, 2000, string.Empty);
         s.AiReminderMinutes = Math.Clamp(s.AiReminderMinutes, 1, 120);
         if (string.IsNullOrWhiteSpace(s.BackgroundImagePath) || !File.Exists(s.BackgroundImagePath))
         {

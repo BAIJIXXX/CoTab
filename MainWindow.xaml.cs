@@ -263,6 +263,7 @@ public partial class MainWindow : Window
         AnimateVisibleNotesIn();
 
         StartAiServices();
+        StartMailSyncOnStartup();
 
         // The pet replaces the collapsed page edge, so it only appears once the
         // board itself is up. It keeps its own saved position afterwards.
@@ -2108,6 +2109,7 @@ public partial class MainWindow : Window
             ExtractThemeButton.IsEnabled = hasImage;
             ClearImageButton.IsEnabled = hasImage;
             ImageOpacitySlider.IsEnabled = hasImage;
+            RefreshMailSettingsUi();
         }
         finally
         {

@@ -40,15 +40,18 @@
     <Content Include="Assets\Pet\**\*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="MailKit" Version="5.1.0" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
+  </ItemGroup>
+
   <!-- A low-integrity executable cannot register a Shell_NotifyIcon tray icon
        (UIPI rejects it). Publishing from a sandboxed/low-integrity shell can
        otherwise leave newly written files at Low while the folder is Medium.
        Re-apply Medium recursively after every publish so the shortcut/tray
        keep working. Ignore failures on non-Windows or locked publish folders. -->
-  <Target Name="SetPublishedIntegrity" AfterTargets="Publish"
-          Condition="'$(OS)' == 'Windows_NT' and '$(PublishDir)' != ''">
-    <Exec Command="icacls &quot;$(PublishDir).&quot; /setintegritylevel (OI)(CI)Medium /T"
-          IgnoreExitCode="true" />
+  <Target Name="SetPublishedIntegrity" AfterTargets="Publish" Condition="'$(OS)' == 'Windows_NT' and '$(PublishDir)' != ''">
+    <Exec Command="icacls &quot;$(PublishDir).&quot; /setintegritylevel (OI)(CI)Medium /T" IgnoreExitCode="true" />
   </Target>
 
 </Project>
