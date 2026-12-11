@@ -80,6 +80,8 @@ public partial class NoteControl : UserControl
 
     public bool IsEditing => _editing;
 
+    public bool LastEditChanged { get; private set; }
+
     public string CurrentText => _editing ? (Editor.Text ?? string.Empty) : (Model.Text ?? string.Empty);
 
     public event EventHandler? Changed;
@@ -106,7 +108,17 @@ public partial class NoteControl : UserControl
 
         NoteBody.Background = fillBrush;
         Editor.Foreground = fontBrush;
-        Editor.CaretBrush = fontBrush;
+        if (Application.Current?.TryFindResource("NoteCaretHighlightBrush") is SolidColorBrush)
+        {
+            var caretColor = ColorUtil.Luminance(fill) < 0.48
+                ? Color.FromRgb(0x5F, 0xE8, 0xFF)
+                : Color.FromRgb(0xFF, 0x4D, 0x00);
+            Editor.CaretBrush = new SolidColorBrush(caretColor);
+        }
+        else
+        {
+            Editor.CaretBrush = fontBrush;
+        }
         Editor.SelectionBrush = new SolidColorBrush(Color.FromArgb(70, 70, 110, 170));
         EmptyPlaceholder.Foreground = fontBrush;
         ModeBadge.Foreground = fontBrush;
@@ -144,12 +156,14 @@ public partial class NoteControl : UserControl
         if (!_editing) return;
         _editing = false;
 
-        Model.Text = Editor.Text ?? string.Empty;
+        var newText = Editor.Text ?? string.Empty;
+        LastEditChanged = !string.Equals(Model.Text ?? string.Empty, newText, StringComparison.Ordinal);
+        Model.Text = newText;
         Editor.Visibility = Visibility.Collapsed;
         ContentScroll.Visibility = Visibility.Visible;
         SelectionRing.Visibility = Visibility.Collapsed;
         RenderContent();
-        Changed?.Invoke(this, EventArgs.Empty);
+        if (LastEditChanged) Changed?.Invoke(this, EventArgs.Empty);
         EditFinished?.Invoke(this, EventArgs.Empty);
     }
 

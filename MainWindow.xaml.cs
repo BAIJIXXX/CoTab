@@ -424,7 +424,14 @@ public partial class MainWindow : Window
             app.Resources["AccentSoftBrush"] = new SolidColorBrush(themePalette != null
                 ? ColorUtil.WithAlpha(themePalette.EdgeColor, 0.12)
                 : Color.FromArgb(0x14, 0xFF, 0xD6, 0x6B));
+            if (_state.Settings.Theme == AppTheme.ClosureTerminal)
+                app.Resources["NoteCaretHighlightBrush"] = new SolidColorBrush(Color.FromRgb(0x5F, 0xE8, 0xFF));
+            else
+                app.Resources.Remove("NoteCaretHighlightBrush");
         }
+
+        foreach (var note in _notes)
+            note.ApplyColors();
 
         if (IsMultiBoard)
         {
@@ -681,7 +688,7 @@ public partial class MainWindow : Window
         note.EditFinished += (_, _) =>
         {
             _suppressAutoHide = false;
-            QueueScheduleScan();
+            if (note.LastEditChanged) QueueScheduleScan();
             ScheduleAutoHide(1.2);
         };
         note.DragMoved += (_, _) =>
@@ -1223,10 +1230,13 @@ public partial class MainWindow : Window
         rename.Click += (_, _) => RenameBoard(board);
         var color = new MenuItem { Header = "板块颜色" };
         color.Click += (_, _) => PickBoardColor(board);
+        var exportMd = new MenuItem { Header = "导出板块为 Markdown" };
+        exportMd.Click += (_, _) => ExportBoardToMarkdown(board);
         var delete = new MenuItem { Header = "删除板块", Foreground = new SolidColorBrush(Color.FromRgb(200, 60, 52)) };
         delete.Click += (_, _) => DeleteBoard(board);
         menu.Items.Add(rename);
         menu.Items.Add(color);
+        menu.Items.Add(exportMd);
         menu.Items.Add(new Separator());
         menu.Items.Add(delete);
         return menu;
@@ -2500,6 +2510,24 @@ public partial class MainWindow : Window
 
     private void OpenDataFolderButton_Click(object sender, RoutedEventArgs e) => StateStore.OpenDataFolder();
 
+    private void ExportBoardToMarkdown(SubBoardModel board)
+    {
+        EndAllEdits();
+        StateStore.SyncSharedPrimaryBoard(_state);
+
+        if (board.Notes.Count == 0)
+        {
+            ShowToast($"板块「{board.Title}」暂无可导出的便签");
+            return;
+        }
+
+        var boardPrefix = SanitizePathSegment(board.Title, "板块");
+        ExportNoteGroupsToMarkdown(
+            new List<(string? SubFolder, List<NoteModel> Notes)> { (null, board.Notes) },
+            $"{boardPrefix}_Markdown",
+            $"选择保存位置（将新建目录收纳板块「{board.Title}」的全部 Markdown 便签）");
+    }
+
     private void ExportAllMarkdownButton_Click(object sender, RoutedEventArgs e)
     {
         EndAllEdits();
@@ -2521,16 +2549,24 @@ public partial class MainWindow : Window
                 groups.Add((null, notes));
         }
 
-        var totalNotes = groups.Sum(g => g.Notes.Count);
-        if (totalNotes == 0)
+        if (groups.Sum(g => g.Notes.Count) == 0)
         {
             ShowToast("当前没有可导出的便签");
             return;
         }
 
+        ExportNoteGroupsToMarkdown(
+            groups,
+            "CoTab_Markdown",
+            "选择保存位置（将自动创建新目录收纳全部 Markdown 便签）");
+    }
+
+    private void ExportNoteGroupsToMarkdown(List<(string? SubFolder, List<NoteModel> Notes)> groups,
+        string folderPrefix, string dialogTitle)
+    {
         var dialog = new OpenFolderDialog
         {
-            Title = "选择保存位置（将自动创建新目录收纳全部 Markdown 便签）"
+            Title = dialogTitle
         };
 
         _suppressAutoHide = true;
@@ -2550,7 +2586,7 @@ public partial class MainWindow : Window
 
         try
         {
-            var baseDirName = $"CoTab_Markdown_{DateTime.Now:yyyy-MM-dd_HHmmss}";
+            var baseDirName = $"{folderPrefix}_{DateTime.Now:yyyy-MM-dd_HHmmss}";
             var exportRoot = Path.Combine(dialog.FolderName, baseDirName);
             var suffix = 2;
             while (Directory.Exists(exportRoot))

@@ -9,8 +9,27 @@ namespace CoTab.Services;
 public sealed class ScheduleService
 {
     private readonly AppState _state;
+    private readonly Dictionary<string, string> _scannedNoteText = new(StringComparer.OrdinalIgnoreCase);
 
-    public ScheduleService(AppState state) => _state = state;
+    public ScheduleService(AppState state)
+    {
+        _state = state;
+        SeedScannedCache();
+    }
+
+    private void SeedScannedCache()
+    {
+        foreach (var board in _state.Boards)
+        {
+            foreach (var note in board.Notes)
+                _scannedNoteText[note.Id] = note.Text ?? string.Empty;
+        }
+        foreach (var note in _state.Notes)
+        {
+            if (!_scannedNoteText.ContainsKey(note.Id))
+                _scannedNoteText[note.Id] = note.Text ?? string.Empty;
+        }
+    }
 
     public event Action<string>? SuggestionReady;
 
@@ -24,18 +43,32 @@ public sealed class ScheduleService
     public bool SyncNote(NoteModel note, string? boardId)
     {
         if (!_state.Settings.AiAutoSchedule) return false;
-        var drafts = ScheduleExtractor.Extract(note.Text, DateTimeOffset.Now,
+
+        var currentText = note.Text ?? string.Empty;
+        var existing = ForNote(note.Id);
+
+        if (_scannedNoteText.TryGetValue(note.Id, out var prevText) &&
+            string.Equals(prevText, currentText, StringComparison.Ordinal))
+        {
+            foreach (var evt in existing)
+                evt.BoardId = boardId;
+            return false;
+        }
+
+        _scannedNoteText[note.Id] = currentText;
+
+        var drafts = ScheduleExtractor.Extract(currentText, DateTimeOffset.Now,
             _state.Settings.AiReminderMinutes);
 
-        var existing = ForNote(note.Id);
         if (existing.Count == drafts.Count &&
             existing.Zip(drafts).All(pair =>
                 pair.First.StartAt == pair.Second.StartAt &&
                 pair.First.Title == pair.Second.Title &&
                 pair.First.HasTime == pair.Second.HasTime &&
-                pair.First.ReminderMinutes == pair.Second.ReminderMinutes &&
-                string.Equals(pair.First.BoardId, boardId, StringComparison.OrdinalIgnoreCase)))
+                pair.First.ReminderMinutes == pair.Second.ReminderMinutes))
         {
+            foreach (var evt in existing)
+                evt.BoardId = boardId;
             return false;
         }
 
@@ -79,6 +112,8 @@ public sealed class ScheduleService
         }
 
         var removed = _state.ScheduleEvents.RemoveAll(e => !known.Contains(e.NoteId));
+        foreach (var staleId in _scannedNoteText.Keys.Where(id => !known.Contains(id)).ToList())
+            _scannedNoteText.Remove(staleId);
         return changed || removed > 0;
     }
 
