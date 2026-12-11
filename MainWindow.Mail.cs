@@ -107,6 +107,7 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
+            StateStore.Log("复旦云邮箱测试连接失败: " + ex);
             MailStatusText.Text = "连接失败：" + ex.Message;
             ShowToast("邮箱连接失败");
         }

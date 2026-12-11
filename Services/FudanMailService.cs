@@ -70,8 +70,8 @@ public static class FudanMailService
     {
         var (address, password, host, port, sslOption) = ResolveConnection(settings, plainPasswordOverride);
         using var client = new ImapClient { Timeout = 15_000 };
-        await client.ConnectAsync(host, port, sslOption, cancellationToken).ConfigureAwait(false);
-        await client.AuthenticateAsync(address, password, cancellationToken).ConfigureAwait(false);
+        await ConnectAndAuthenticateAsync(client, address, password, host, port, sslOption, cancellationToken)
+            .ConfigureAwait(false);
         var inbox = client.Inbox;
         await inbox.OpenAsync(FolderAccess.ReadOnly, cancellationToken).ConfigureAwait(false);
         var count = inbox.Count;
@@ -91,8 +91,8 @@ public static class FudanMailService
         var result = new MailSyncResult();
 
         using var client = new ImapClient { Timeout = 20_000 };
-        await client.ConnectAsync(host, port, sslOption, cancellationToken).ConfigureAwait(false);
-        await client.AuthenticateAsync(address, password, cancellationToken).ConfigureAwait(false);
+        await ConnectAndAuthenticateAsync(client, address, password, host, port, sslOption, cancellationToken)
+            .ConfigureAwait(false);
 
         var inbox = client.Inbox;
         await inbox.OpenAsync(FolderAccess.ReadOnly, cancellationToken).ConfigureAwait(false);
@@ -204,6 +204,41 @@ public static class FudanMailService
 
         await client.DisconnectAsync(true, cancellationToken).ConfigureAwait(false);
         return result;
+    }
+
+    private static async Task ConnectAndAuthenticateAsync(ImapClient client, string address, string password,
+        string host, int port, SecureSocketOptions sslOption, CancellationToken cancellationToken)
+    {
+        await client.ConnectAsync(host, port, sslOption, cancellationToken).ConfigureAwait(false);
+
+        // Tencent Exmail (imap.exmail.qq.com) disconnects after repeated SASL fallbacks,
+        // masking the actual authentication error as "unexpectedly disconnected".
+        // Clearing SASL mechanisms forces a single standard IMAP LOGIN command so any
+        // server rejection message is surfaced clearly.
+        client.AuthenticationMechanisms.Clear();
+
+        try
+        {
+            await client.AuthenticateAsync(address, password, cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthenticationException ex)
+        {
+            throw new InvalidOperationException(
+                $"登录被拒：{ex.Message}（请在复旦云邮箱网页端确认已开启 IMAP 服务，并使用「客户端专用密码」而非网页登录密码）", ex);
+        }
+
+        try
+        {
+            await client.IdentifyAsync(new ImapImplementation
+            {
+                Name = "CoTab",
+                Version = "1.0"
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Some servers do not support or ignore optional RFC 2971 IMAP ID metadata.
+        }
     }
 
     private static (string Address, string Password, string Host, int Port, SecureSocketOptions SslOption)
