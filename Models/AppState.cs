@@ -106,7 +106,7 @@ public sealed class SettingsModel
     public bool MailAutoCheckEnabled { get; set; }
     public string MailAddress { get; set; } = string.Empty;
     public string MailEncryptedPassword { get; set; } = string.Empty;
-    public string MailImapHost { get; set; } = "mail.m.fudan.edu.cn";
+    public string MailImapHost { get; set; } = "imap.exmail.qq.com";
     public int MailImapPort { get; set; } = 993;
     public bool MailUseSsl { get; set; } = true;
     public int MailLookbackDays { get; set; } = 7;

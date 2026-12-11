@@ -174,7 +174,9 @@ public static class StateStore
 
         s.MailAddress = TrimTo(s.MailAddress, 200, string.Empty);
         s.MailEncryptedPassword = TrimTo(s.MailEncryptedPassword, 4000, string.Empty);
-        s.MailImapHost = TrimTo(s.MailImapHost, 200, "mail.m.fudan.edu.cn");
+        s.MailImapHost = TrimTo(s.MailImapHost, 200, "imap.exmail.qq.com");
+        if (string.Equals(s.MailImapHost, "mail.m.fudan.edu.cn", StringComparison.OrdinalIgnoreCase))
+            s.MailImapHost = "imap.exmail.qq.com";
         if (s.MailImapPort is <= 0 or > 65535) s.MailImapPort = 993;
         s.MailLookbackDays = Math.Clamp(s.MailLookbackDays, 1, 30);
         s.MailImportantKeywords = TrimTo(s.MailImportantKeywords, 500, "考试,期末,期中,报告,答辩,作业,提交,DDL,截止,研工备忘");

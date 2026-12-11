@@ -220,7 +220,7 @@ public static class FudanMailService
             throw new InvalidOperationException("请先填写复旦云邮箱密码或客户端授权码。");
 
         var host = string.IsNullOrWhiteSpace(settings.MailImapHost)
-            ? "mail.m.fudan.edu.cn"
+            ? "imap.exmail.qq.com"
             : settings.MailImapHost.Trim();
         var port = settings.MailImapPort is > 0 and <= 65535 ? settings.MailImapPort : 993;
         var ssl = settings.MailUseSsl ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTlsWhenAvailable;

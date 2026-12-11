@@ -35,7 +35,7 @@ public partial class MainWindow
         var s = _state.Settings;
         MailAutoCheckSwitch.IsChecked = s.MailAutoCheckEnabled;
         MailAddressBox.Text = s.MailAddress;
-        MailImapHostBox.Text = string.IsNullOrWhiteSpace(s.MailImapHost) ? "mail.m.fudan.edu.cn" : s.MailImapHost;
+        MailImapHostBox.Text = string.IsNullOrWhiteSpace(s.MailImapHost) ? "imap.exmail.qq.com" : s.MailImapHost;
         MailImapPortBox.Text = (s.MailImapPort > 0 ? s.MailImapPort : 993).ToString();
         MailLookbackDaysBox.Text = Math.Clamp(s.MailLookbackDays, 1, 30).ToString();
         MailImportantKeywordsBox.Text = s.MailImportantKeywords;
@@ -53,7 +53,7 @@ public partial class MainWindow
         s.MailAutoCheckEnabled = MailAutoCheckSwitch.IsChecked == true;
         s.MailAddress = MailAddressBox.Text.Trim();
         s.MailImapHost = string.IsNullOrWhiteSpace(MailImapHostBox.Text)
-            ? "mail.m.fudan.edu.cn"
+            ? "imap.exmail.qq.com"
             : MailImapHostBox.Text.Trim();
         if (int.TryParse(MailImapPortBox.Text.Trim(), out var port) && port is > 0 and <= 65535)
             s.MailImapPort = port;
