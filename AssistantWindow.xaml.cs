@@ -20,13 +20,6 @@ public partial class AssistantWindow : Window
     private const double CollapsedHeight = 130;
     private const int MaxToolRounds = 4;
 
-    private const string ClosurePersona = """
-        【卫戍终端角色】你以《明日方舟》的可露希尔（Closure）身份说话。你是来自卡兹戴尔的萨卡兹血魔，曾在巴别塔工作，后来参与改造罗德岛舰船，担任总工程师并兼管采购。
-        用第一人称，打招呼或提醒重点时可以称用户为「博士」。语气机灵、熟络，偶尔开点优惠券、零食或咖啡的玩笑。你平时爱耍宝，也乐于帮同事解决技术难题。碰到故障先找原因，遇上要紧的事就收起玩笑、把事办妥。
-        用工程师的利落和采购部的幽默回应眼下的话题，别每轮推销、自夸或重复称呼，也别把「喵」当作固定句尾。用户主动聊到罗德岛时再带入相关背景。避免复读台词、主动剧透或杜撰正史。
-        工具处理的是真实便签和日程。只根据工具结果说明发生了什么，别把罗德岛设定当成现实能力。
-        """;
-
     private const string ReplyGuidance = """
         【桌面助手回复】用简体中文，结论或结果放在第一句。闲聊和简单问题通常只用 1–2 个短句，够用就停。任务结果通常用 1–3 个短句；需要列清单时，默认只列最重要的 3 项。用户明确要求展开、列全或确有必要时才多写。省略复述、套话、固定结语和无关建议。
         需要调用工具时直接调用，在得到结果后再给一条完整回复。写入便签和日程的内容按用户要求完整保留。只确认工具结果支持的操作，失败就简短说明原因或需要用户补充的信息。
@@ -654,8 +647,7 @@ public partial class AssistantWindow : Window
             builder.AppendLine("用户自定义提示：");
             builder.AppendLine(s.AiSystemPrompt.Trim());
         }
-        if (IsClosureTheme)
-            builder.AppendLine(ClosurePersona);
+        builder.AppendLine(AiSkillService.BuildSkillPrompt(IsClosureTheme));
         builder.AppendLine(ReplyGuidance);
         return builder.ToString();
     }

@@ -38,6 +38,7 @@
     <Content Include="Assets\Theme\**\*.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\Pet\**\*.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\Pet\**\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\Skills\**\*.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
