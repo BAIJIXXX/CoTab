@@ -14,21 +14,6 @@ public sealed class ScheduleService
     public ScheduleService(AppState state)
     {
         _state = state;
-        SeedScannedCache();
-    }
-
-    private void SeedScannedCache()
-    {
-        foreach (var board in _state.Boards)
-        {
-            foreach (var note in board.Notes)
-                _scannedNoteText[note.Id] = note.Text ?? string.Empty;
-        }
-        foreach (var note in _state.Notes)
-        {
-            if (!_scannedNoteText.ContainsKey(note.Id))
-                _scannedNoteText[note.Id] = note.Text ?? string.Empty;
-        }
     }
 
     public event Action<string>? SuggestionReady;

@@ -23,6 +23,26 @@ public static class ScheduleExtractor
         @"(?<!\d)(?<m>\d{1,2})\s*[/.]\s*(?<d>\d{1,2})(?!\d)",
         RegexOptions.Compiled);
 
+    private static readonly Regex HyphenMonthDay = new(
+        @"(?<![\d-])(?<m>0?[1-9]|1[0-2])-(?<d>0?[1-9]|[12]\d|3[01])(?![\d-])",
+        RegexOptions.Compiled);
+
+    private static readonly Regex WeekHeadingPattern = new(
+        @"^第\s*\d+\s*周",
+        RegexOptions.Compiled);
+
+    private static readonly Regex GenericLabelTitle = new(
+        @"^(?:考试|报告|汇报|答辩|查询|提交|报名|选课)?(?:时间|日期|截止)\b",
+        RegexOptions.Compiled);
+
+    private static readonly Regex TitleLeadWeekdayParen = new(
+        @"^\s*[（(]\s*(?:周|星期|礼拜)?\s*[一二三四五六日天]\s*[）)]\s*",
+        RegexOptions.Compiled);
+
+    private static readonly Regex MarkdownDecor = new(
+        @"(\*\*|__|~~|`)",
+        RegexOptions.Compiled);
+
     private static readonly Regex RelativeDate = new(
         @"(?<rel>大后天|后天|明天|今天|今晚|明晚|明早|今早|今早|今晚)",
         RegexOptions.Compiled);
@@ -62,7 +82,7 @@ public static class ScheduleExtractor
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     private static readonly Regex TitleLeadDate = new(
-        @"^\s*(?:(?:大后天|后天|明天|今天|今晚|明晚|明早|今早)|(?:下下|下|本|这)?\s*(?:周|星期|礼拜)\s*[一二三四五六日天]|(?:\d{4})\s*[-/.年]\s*\d{1,2}\s*[-/.月]\s*\d{1,2}\s*[日号]?|\d{1,2}\s*月\s*\d{1,2}\s*[日号]?|\d{1,2}\s*[/.]\s*\d{1,2})\s*",
+        @"^\s*(?:(?:大后天|后天|明天|今天|今晚|明晚|明早|今早)|(?:下下|下|本|这)?\s*(?:周|星期|礼拜)\s*[一二三四五六日天]|(?:\d{4})\s*[-/.年]\s*\d{1,2}\s*[-/.月]\s*\d{1,2}\s*[日号]?|\d{1,2}\s*月\s*\d{1,2}\s*[日号]?|\d{1,2}\s*[/. -]\s*\d{1,2})\s*",
         RegexOptions.Compiled);
 
     private static readonly Regex TitleLeadTime = new(
@@ -79,10 +99,28 @@ public static class ScheduleExtractor
         if (string.IsNullOrWhiteSpace(text)) return drafts;
         if (text.Length > 20_000) text = text[..20_000];
 
+        string? noteHeading = null;
         foreach (var raw in text.Split('\n'))
         {
+            var trimmedRaw = raw.Trim();
+            if (trimmedRaw.Length < 2) continue;
+
+            // Skip Markdown headings (e.g. "# 第 15 周 · 12.14 – 12.20" or "### [课程] 考试安排")
+            // unless they explicitly carry an @日程 directive; remember non-week headings as title context.
+            if (trimmedRaw.StartsWith('#') && !trimmedRaw.Contains("@日程", StringComparison.OrdinalIgnoreCase))
+            {
+                var heading = CleanLine(trimmedRaw);
+                if (!string.IsNullOrWhiteSpace(heading) && !WeekHeadingPattern.IsMatch(heading))
+                    noteHeading ??= ExtractHeadingSubject(heading);
+                continue;
+            }
+
+            // Skip quote metadata lines (e.g. "> 来源邮件：...") unless they carry @日程.
+            if (trimmedRaw.StartsWith('>') && !trimmedRaw.Contains("@日程", StringComparison.OrdinalIgnoreCase))
+                continue;
+
             var line = CleanLine(raw);
-            if (line.Length < 2 || line.Length > 200) continue;
+            if (line.Length < 2 || line.Length > 260) continue;
 
             var canonical = CanonicalEvent.Match(line);
             if (canonical.Success &&
@@ -123,44 +161,84 @@ public static class ScheduleExtractor
                 continue;
             }
 
-            if (!LooksTemporal(line)) continue;
+            // Support multiple semicolon-separated schedule clauses on one line
+            // (e.g. "缓考申请截止:2027-01-09；补考申请截止:2027-02-14；补考:2027-02-17 至 02-21").
+            var clauses = SplitClauses(line);
+            int? lineYearHint = null;
+            foreach (var clause in clauses)
+            {
+                if (!LooksTemporal(clause)) continue;
 
-            var reminder = ParseReminderMinutes(line, defaultReminderMinutes);
-            var date = ParseDate(line, now, out var dateFound);
-            var time = ParseTime(line, out var periodHint);
-            if (!dateFound && time is null) continue;
+                var reminder = ParseReminderMinutes(clause, defaultReminderMinutes);
+                var date = ParseDate(clause, now, lineYearHint, out var dateFound, out var explicitYear);
+                if (explicitYear.HasValue) lineYearHint = explicitYear;
+                var time = ParseTime(clause, out var periodHint);
+                if (!dateFound && time is null) continue;
 
-            var start = BuildStart(date, time, periodHint, now, dateFound);
-            if (start is null) continue;
-            if (start.Value < now.AddDays(-1)) continue;
-            if (start.Value > now.AddYears(5)) continue;
+                var start = BuildStart(date, time, periodHint, now, dateFound);
+                if (start is null) continue;
+                if (start.Value < now.AddDays(-1)) continue;
+                if (start.Value > now.AddYears(5)) continue;
 
-            var title = CleanTitle(line);
-            if (title.Length > 100) title = title[..100].Trim();
-            if (title.Length == 0) title = "日程";
+                var title = CleanTitle(clause, noteHeading);
+                if (title.Length > 100) title = title[..100].Trim();
+                if (title.Length == 0) title = "日程";
 
-            if (drafts.Any(d => d.StartAt == start.Value && d.Title == title)) continue;
-            drafts.Add(new Draft(title, start.Value, reminder, time is not null));
+                if (drafts.Any(d => d.StartAt == start.Value && d.Title == title)) continue;
+                drafts.Add(new Draft(title, start.Value, reminder, time is not null));
+            }
         }
 
-        return drafts.OrderBy(d => d.StartAt).Take(12).ToList();
+        return drafts.OrderBy(d => d.StartAt).Take(24).ToList();
     }
 
     public static bool LooksTemporal(string text)
     {
         return RelativeDate.IsMatch(text) || Weekday.IsMatch(text) ||
                FullDate.IsMatch(text) || MonthDay.IsMatch(text) ||
-               SlashDate.IsMatch(text) || ColonTime.IsMatch(text) ||
-               ChineseTime.IsMatch(text) || Period.IsMatch(text);
+               SlashDate.IsMatch(text) || HyphenMonthDay.IsMatch(text) ||
+               ColonTime.IsMatch(text) || ChineseTime.IsMatch(text) || Period.IsMatch(text);
     }
 
-    private static string CleanTitle(string line)
+    private static IReadOnlyList<string> SplitClauses(string line)
+    {
+        if (!line.Contains('；') && !line.Contains(';'))
+            return new[] { line };
+
+        var parts = line.Split(new[] { '；', ';' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(p => p.Trim())
+            .Where(p => p.Length >= 2)
+            .ToList();
+
+        // Only split if at least 2 clauses look temporal; otherwise keep the full line as context.
+        return parts.Count(LooksTemporal) >= 2 ? parts : new[] { line };
+    }
+
+    private static string ExtractHeadingSubject(string heading)
+    {
+        var bracket = Regex.Match(heading, @"^\[([^\]]+)\]");
+        if (bracket.Success) return $"[{bracket.Groups[1].Value.Trim()}]";
+        return heading.Length > 20 ? heading[..20].Trim() : heading;
+    }
+
+    private static string CleanTitle(string line, string? noteHeading)
     {
         var title = DirectivePrefix.Replace(line, string.Empty, 1);
         title = TitleLeadDate.Replace(title, string.Empty, 1);
+        title = TitleLeadWeekdayParen.Replace(title, string.Empty, 1);
         title = TitleLeadTime.Replace(title, string.Empty, 1);
         title = TitleReminderTail.Replace(title, string.Empty, 1);
-        title = title.Trim(' ', '-', '*', '>', '#', '•', '·', '\t', ':', '：');
+        title = title.Trim(' ', '-', '*', '>', '#', '•', '·', '\t', ':', '：', '。');
+        if (title.StartsWith("起", StringComparison.Ordinal) && title.Length > 2)
+            title = title[1..].Trim();
+
+        if (!string.IsNullOrWhiteSpace(noteHeading) &&
+            GenericLabelTitle.IsMatch(title) &&
+            !title.Contains(noteHeading, StringComparison.OrdinalIgnoreCase))
+        {
+            title = $"{noteHeading} {title}";
+        }
+
         return string.IsNullOrWhiteSpace(title) ? "日程" : title;
     }
 
@@ -169,13 +247,15 @@ public static class ScheduleExtractor
         var line = raw.Replace('：', ':').Replace('　', ' ').Trim();
         line = Regex.Replace(line, @"^\s*(?:[-*+]\s*)?(?:\[[ xX]\]\s*)?", string.Empty);
         line = Regex.Replace(line, @"^\s*#{1,6}\s*", string.Empty);
+        line = MarkdownDecor.Replace(line, string.Empty);
         line = Regex.Replace(line, @"\s+", " ");
         return line;
     }
 
-    private static DateTime? ParseDate(string line, DateTimeOffset now, out bool found)
+    private static DateTime? ParseDate(string line, DateTimeOffset now, int? yearHint, out bool found, out int? explicitYear)
     {
         found = false;
+        explicitYear = null;
         var today = now.Date;
 
         var full = FullDate.Match(line);
@@ -185,6 +265,7 @@ public static class ScheduleExtractor
             int.TryParse(full.Groups["d"].Value, out var d))
         {
             found = true;
+            explicitYear = y;
             return SafeDate(y, mo, d);
         }
 
@@ -194,8 +275,10 @@ public static class ScheduleExtractor
             int.TryParse(md.Groups["d"].Value, out var dd))
         {
             found = true;
-            var date = SafeDate(today.Year, mm, dd);
-            if (date is not null && date.Value < today.AddDays(-30)) date = SafeDate(today.Year + 1, mm, dd);
+            var year = yearHint ?? today.Year;
+            var date = SafeDate(year, mm, dd);
+            if (!yearHint.HasValue && date is not null && date.Value < today.AddDays(-30))
+                date = SafeDate(today.Year + 1, mm, dd);
             return date;
         }
 
@@ -206,8 +289,24 @@ public static class ScheduleExtractor
             sm is >= 1 and <= 12 && sd is >= 1 and <= 31)
         {
             found = true;
-            var date = SafeDate(today.Year, sm, sd);
-            if (date is not null && date.Value < today.AddDays(-30)) date = SafeDate(today.Year + 1, sm, sd);
+            var year = yearHint ?? today.Year;
+            var date = SafeDate(year, sm, sd);
+            if (!yearHint.HasValue && date is not null && date.Value < today.AddDays(-30))
+                date = SafeDate(today.Year + 1, sm, sd);
+            return date;
+        }
+
+        var hyphen = HyphenMonthDay.Match(line);
+        if (hyphen.Success &&
+            int.TryParse(hyphen.Groups["m"].Value, out var hm) &&
+            int.TryParse(hyphen.Groups["d"].Value, out var hd) &&
+            hm is >= 1 and <= 12 && hd is >= 1 and <= 31)
+        {
+            found = true;
+            var year = yearHint ?? today.Year;
+            var date = SafeDate(year, hm, hd);
+            if (!yearHint.HasValue && date is not null && date.Value < today.AddDays(-30))
+                date = SafeDate(today.Year + 1, hm, hd);
             return date;
         }
 
