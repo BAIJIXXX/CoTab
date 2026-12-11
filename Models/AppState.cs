@@ -10,6 +10,7 @@ public sealed class AppState
     public List<SubBoardModel> Boards { get; set; } = new();
     public List<ScheduleEvent> ScheduleEvents { get; set; } = new();
     public List<string> ProcessedMailIds { get; set; } = new();
+    public List<PendingMailSchedule> PendingMailSchedules { get; set; } = new();
     public WindowModel Window { get; set; } = new();
 }
 
@@ -127,6 +128,20 @@ public sealed class ScheduleEvent
     public bool Notified { get; set; }
     public DateTimeOffset? SnoozeUntil { get; set; }
     public string Source { get; set; } = "note";
+}
+
+public sealed class PendingMailSchedule
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string MailKey { get; set; } = string.Empty;
+    public string MailSubject { get; set; } = string.Empty;
+    public string MailFrom { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public DateTimeOffset StartAt { get; set; }
+    public bool HasTime { get; set; } = true;
+    public bool IsImportant { get; set; }
+    public string Reason { get; set; } = string.Empty;
+    public string NoteMarkdown { get; set; } = string.Empty;
 }
 
 public enum PanelBackgroundStyle

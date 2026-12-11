@@ -41,6 +41,7 @@ public partial class AssistantWindow : Window
     private bool _busy;
     private bool _suppressTab;
     private bool _shownWelcome;
+    private readonly HashSet<string> _shownPendingMailIds = new(StringComparer.OrdinalIgnoreCase);
 
     private Color _panelColor = Colors.White;
     private Color _textColor = Color.FromRgb(36, 37, 42);
@@ -77,6 +78,7 @@ public partial class AssistantWindow : Window
             ApplyCollapsedState();
             FollowMain();
             ShowWelcome();
+            PresentPendingMailSchedules();
         };
     }
 
@@ -328,6 +330,149 @@ public partial class AssistantWindow : Window
         if (string.IsNullOrWhiteSpace(text)) return;
         AddMessage("suggestion", text);
         _history.Add(AiClient.Message.Assistant(text));
+    }
+
+    public void PresentPendingMailSchedules()
+    {
+        var now = DateTimeOffset.Now;
+        _state.PendingMailSchedules.RemoveAll(p => !FudanMailService.IsUpcomingEvent(p.StartAt, p.HasTime, now));
+        var unseen = _state.PendingMailSchedules
+            .Where(p => !_shownPendingMailIds.Contains(p.Id))
+            .OrderBy(p => p.StartAt)
+            .ToList();
+        if (unseen.Count == 0) return;
+
+        foreach (var item in unseen)
+        {
+            _shownPendingMailIds.Add(item.Id);
+            AddMailConfirmCard(item);
+        }
+
+        Dispatcher.BeginInvoke(new Action(() => ChatScroll.ScrollToEnd()),
+            System.Windows.Threading.DispatcherPriority.Background);
+    }
+
+    private void AddMailConfirmCard(PendingMailSchedule item)
+    {
+        var card = new Border
+        {
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Width = 286,
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(10, 9, 10, 9),
+            Margin = new Thickness(0, 0, 0, 8),
+            Background = item.IsImportant
+                ? new SolidColorBrush(ColorUtil.WithAlpha(_accentColor, 0.16))
+                : _cardBrush,
+            BorderBrush = item.IsImportant
+                ? new SolidColorBrush(ColorUtil.WithAlpha(_accentColor, 0.55))
+                : _borderBrush,
+            BorderThickness = new Thickness(1)
+        };
+
+        var root = new StackPanel();
+        var badgeText = item.IsImportant ? "重要邮件日程 · 请确认" : "新邮件日程 · 请确认";
+        root.Children.Add(new TextBlock
+        {
+            Text = badgeText,
+            FontSize = 10,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = item.IsImportant ? _accentBrush : _mutedBrush,
+            Margin = new Thickness(0, 0, 0, 3)
+        });
+
+        root.Children.Add(new TextBlock
+        {
+            Text = item.Title,
+            FontSize = 12.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = _textBrush,
+            TextWrapping = TextWrapping.Wrap
+        });
+
+        var timeText = item.HasTime
+            ? item.StartAt.ToString("yyyy-MM-dd HH:mm")
+            : item.StartAt.ToString("yyyy-MM-dd（全天）");
+        root.Children.Add(new TextBlock
+        {
+            Text = $"时间：{timeText}",
+            FontSize = 11,
+            Foreground = _mutedBrush,
+            Margin = new Thickness(0, 2, 0, 4)
+        });
+
+        if (!string.IsNullOrWhiteSpace(item.Reason))
+        {
+            root.Children.Add(new TextBlock
+            {
+                Text = item.Reason,
+                FontSize = 11,
+                Foreground = _textBrush,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 6)
+            });
+        }
+
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
+        var statusLabel = new TextBlock
+        {
+            FontSize = 10.5,
+            Foreground = _mutedBrush,
+            Visibility = Visibility.Collapsed,
+            Margin = new Thickness(0, 4, 0, 0)
+        };
+
+        Button MakeBtn(string text, bool primary)
+        {
+            return new Button
+            {
+                Content = text,
+                FontSize = 11,
+                Padding = new Thickness(9, 4, 9, 4),
+                Margin = new Thickness(0, 0, 6, 0),
+                Cursor = Cursors.Hand,
+                Foreground = primary ? new SolidColorBrush(_accentTextColor) : _textBrush,
+                Background = primary ? _accentBrush : _cardBrush,
+                BorderBrush = _borderBrush,
+                BorderThickness = new Thickness(1)
+            };
+        }
+
+        var addNoteBtn = MakeBtn("加入便签", primary: true);
+        var scheduleOnlyBtn = MakeBtn("仅加日程", primary: false);
+        var ignoreBtn = MakeBtn("忽略", primary: false);
+
+        void Finish(string resultText)
+        {
+            actions.Visibility = Visibility.Collapsed;
+            statusLabel.Text = resultText;
+            statusLabel.Visibility = Visibility.Visible;
+        }
+
+        addNoteBtn.Click += (_, _) =>
+        {
+            _main.ConfirmMailSchedule(item, addToNote: true);
+            Finish("✓ 已加入便签与日程");
+        };
+        scheduleOnlyBtn.Click += (_, _) =>
+        {
+            _main.ConfirmMailSchedule(item, addToNote: false);
+            Finish("✓ 已仅加入日程");
+        };
+        ignoreBtn.Click += (_, _) =>
+        {
+            _main.DismissMailSchedule(item);
+            Finish("已忽略");
+        };
+
+        actions.Children.Add(addNoteBtn);
+        actions.Children.Add(scheduleOnlyBtn);
+        actions.Children.Add(ignoreBtn);
+
+        root.Children.Add(actions);
+        root.Children.Add(statusLabel);
+        card.Child = root;
+        ChatPanel.Children.Add(card);
     }
 
     private void ShowWelcome()

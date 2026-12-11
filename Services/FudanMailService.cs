@@ -12,27 +12,11 @@ using MimeKit;
 
 namespace CoTab.Services;
 
-public sealed class MailScheduleDraft
-{
-    public string MailKey { get; init; } = string.Empty;
-    public string Title { get; init; } = string.Empty;
-    public DateTimeOffset StartAt { get; init; }
-    public bool HasTime { get; init; } = true;
-}
-
-public sealed class MailNoteDraft
-{
-    public string MailKey { get; init; } = string.Empty;
-    public string MarkdownContent { get; init; } = string.Empty;
-    public List<MailScheduleDraft> Events { get; init; } = new();
-}
-
 public sealed class MailSyncResult
 {
     public int CheckedCount { get; set; }
     public List<string> NewlyProcessedIds { get; } = new();
-    public List<MailScheduleDraft> StandaloneEvents { get; } = new();
-    public List<MailNoteDraft> ImportantNotes { get; } = new();
+    public List<PendingMailSchedule> PendingSchedules { get; } = new();
 }
 
 public static class FudanMailService
@@ -160,13 +144,26 @@ public static class FudanMailService
             if (analysis == null || !analysis.HasSchedule || analysis.Events.Count == 0)
                 continue;
 
-            if (analysis.IsImportant)
+            var now = DateTimeOffset.Now;
+            var upcomingEvents = analysis.Events
+                .Where(e => IsUpcomingEvent(e.StartAt, e.HasTime, now))
+                .ToList();
+            if (upcomingEvents.Count == 0)
+                continue;
+
+            foreach (var evt in upcomingEvents)
             {
                 var sb = new StringBuilder();
-                if (!string.IsNullOrWhiteSpace(analysis.NoteTitle))
-                    sb.AppendLine($"### {analysis.NoteTitle.Trim()}");
-                else if (!string.IsNullOrWhiteSpace(subject))
-                    sb.AppendLine($"### {subject.Trim()}");
+                var heading = !string.IsNullOrWhiteSpace(evt.Title)
+                    ? evt.Title.Trim()
+                    : (!string.IsNullOrWhiteSpace(analysis.NoteTitle) ? analysis.NoteTitle.Trim() : subject.Trim());
+                if (!string.IsNullOrWhiteSpace(heading))
+                    sb.AppendLine($"### {heading}");
+
+                var timeText = evt.HasTime
+                    ? evt.StartAt.ToString("yyyy-MM-dd HH:mm")
+                    : evt.StartAt.ToString("yyyy-MM-dd");
+                sb.AppendLine($"- 时间：{timeText}");
 
                 if (!string.IsNullOrWhiteSpace(analysis.NoteMarkdown))
                     sb.AppendLine(analysis.NoteMarkdown.Trim());
@@ -174,36 +171,30 @@ public static class FudanMailService
                 if (!string.IsNullOrWhiteSpace(analysis.Reason))
                     sb.AppendLine($"\n> 来源邮件：{from}（{analysis.Reason.Trim()}）");
 
-                result.ImportantNotes.Add(new MailNoteDraft
+                result.PendingSchedules.Add(new PendingMailSchedule
                 {
                     MailKey = mailKey,
-                    MarkdownContent = sb.ToString().Trim(),
-                    Events = analysis.Events.Select(e => new MailScheduleDraft
-                    {
-                        MailKey = mailKey,
-                        Title = e.Title,
-                        StartAt = e.StartAt,
-                        HasTime = e.HasTime
-                    }).ToList()
+                    MailSubject = subject.Trim(),
+                    MailFrom = from,
+                    Title = evt.Title.Trim(),
+                    StartAt = evt.StartAt,
+                    HasTime = evt.HasTime,
+                    IsImportant = analysis.IsImportant,
+                    Reason = analysis.Reason.Trim(),
+                    NoteMarkdown = sb.ToString().Trim()
                 });
-            }
-            else
-            {
-                foreach (var evt in analysis.Events)
-                {
-                    result.StandaloneEvents.Add(new MailScheduleDraft
-                    {
-                        MailKey = mailKey,
-                        Title = evt.Title,
-                        StartAt = evt.StartAt,
-                        HasTime = evt.HasTime
-                    });
-                }
             }
         }
 
         await client.DisconnectAsync(true, cancellationToken).ConfigureAwait(false);
         return result;
+    }
+
+    public static bool IsUpcomingEvent(DateTimeOffset startAt, bool hasTime, DateTimeOffset now)
+    {
+        if (!hasTime)
+            return startAt.Date >= now.Date;
+        return startAt >= now.AddMinutes(-15);
     }
 
     private static async Task ConnectAndAuthenticateAsync(ImapClient client, string address, string password,
@@ -363,7 +354,7 @@ public static class FudanMailService
     { ""title"": ""事件简短标题"", ""start_at"": ""2026-12-20T23:59:00+08:00"", ""has_time"": true }
   ]
 }");
-        sb.AppendLine("注意：若没有明确时间或只是泛泛通知，请将 has_schedule 设为 false，events 设为空数组。");
+        sb.AppendLine("注意：若没有明确时间、只是泛泛通知，或事件时间已经早于【当前时间】（已过期），请务必忽略，不要放入 events；若全部事件均已过去，请将 has_schedule 设为 false 且 events 设为空数组。");
         return sb.ToString();
     }
 

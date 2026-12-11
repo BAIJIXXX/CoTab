@@ -144,11 +144,28 @@ public partial class MainWindow
                 () => FudanMailService.SyncRecentEmailsAsync(_state, plainPassword, _mailSyncCts.Token),
                 _mailSyncCts.Token);
 
-            var (notesAdded, eventsAdded) = ApplyMailSyncResult(result);
-            var summary = $"已检查 {result.CheckedCount} 封新邮件：新增 {eventsAdded} 条日程，{notesAdded} 张重要便签";
+            var addedPending = ApplyMailSyncResult(result);
+            var summary = addedPending > 0
+                ? $"已检查 {result.CheckedCount} 封新邮件：发现 {addedPending} 条待确认日程，已发到助手对话框"
+                : $"已检查 {result.CheckedCount} 封新邮件：暂无新的未过期日程";
             MailStatusText.Text = summary;
-            if (!silentIfNoUpdates || notesAdded > 0 || eventsAdded > 0)
-                ShowToast(summary);
+            if (!silentIfNoUpdates || addedPending > 0)
+            {
+                if (addedPending > 0 && !AiEnabled)
+                {
+                    ShowToast($"收到 {addedPending} 条新邮件日程待确认 · 点击打开助手", () =>
+                    {
+                        SetAiEnabled(true);
+                        ShowAssistant(openSettings: false, activate: true);
+                        _assistantWindow?.ShowChatTab();
+                        _assistantWindow?.PresentPendingMailSchedules();
+                    });
+                }
+                else
+                {
+                    ShowToast(summary);
+                }
+            }
         }
         catch (OperationCanceledException)
         {
@@ -171,7 +188,7 @@ public partial class MainWindow
         }
     }
 
-    private (int NotesAdded, int EventsAdded) ApplyMailSyncResult(MailSyncResult result)
+    private int ApplyMailSyncResult(MailSyncResult result)
     {
         foreach (var id in result.NewlyProcessedIds)
         {
@@ -181,47 +198,70 @@ public partial class MainWindow
         if (_state.ProcessedMailIds.Count > 500)
             _state.ProcessedMailIds = _state.ProcessedMailIds.Skip(_state.ProcessedMailIds.Count - 500).ToList();
 
-        var eventsAdded = 0;
-        var notesAdded = 0;
+        var now = DateTimeOffset.Now;
+        _state.PendingMailSchedules.RemoveAll(p => !FudanMailService.IsUpcomingEvent(p.StartAt, p.HasTime, now));
 
-        foreach (var evt in result.StandaloneEvents)
+        var addedPending = 0;
+        foreach (var item in result.PendingSchedules)
         {
-            _state.ScheduleEvents.Add(new ScheduleEvent
-            {
-                NoteId = $"mail:{evt.MailKey}",
-                BoardId = null,
-                Title = evt.Title,
-                StartAt = evt.StartAt,
-                HasTime = evt.HasTime,
-                ReminderMinutes = _state.Settings.AiReminderMinutes,
-                Notified = false,
-                Source = "mail"
-            });
-            eventsAdded++;
+            if (!FudanMailService.IsUpcomingEvent(item.StartAt, item.HasTime, now)) continue;
+            var dup = _state.PendingMailSchedules.Any(p =>
+                string.Equals(p.MailKey, item.MailKey, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(p.Title, item.Title, StringComparison.OrdinalIgnoreCase) &&
+                p.StartAt == item.StartAt);
+            if (dup) continue;
+
+            _state.PendingMailSchedules.Add(item);
+            addedPending++;
         }
 
-        if (result.ImportantNotes.Count > 0)
+        if (result.NewlyProcessedIds.Count > 0 || addedPending > 0)
+            QueueSave();
+
+        if (addedPending > 0 && AiEnabled)
         {
+            ShowAssistant(openSettings: false, activate: false);
+            _assistantWindow?.ShowChatTab();
+            _assistantWindow?.PresentPendingMailSchedules();
+        }
+
+        return addedPending;
+    }
+
+    public void ConfirmMailSchedule(PendingMailSchedule item, bool addToNote)
+    {
+        _state.PendingMailSchedules.RemoveAll(p => string.Equals(p.Id, item.Id, StringComparison.OrdinalIgnoreCase));
+
+        string noteId = $"mail:{item.MailKey}";
+        string? boardId = null;
+
+        if (addToNote)
+        {
+            StateStore.SyncSharedPrimaryBoard(_state);
             List<NoteModel> owner;
             SubBoardModel? targetBoard = null;
             if (IsMultiBoard)
             {
                 targetBoard = _activeBoard
-                    ?? _state.Boards.FirstOrDefault(b => string.Equals(b.Title, "重要邮件日程", StringComparison.OrdinalIgnoreCase));
+                    ?? (_state.Boards.Count > 0 ? _state.Boards[0] : null);
                 if (targetBoard == null)
                 {
                     targetBoard = new SubBoardModel
                     {
-                        Title = "重要邮件日程",
-                        Color = ColorUtil.ToHex(DefaultBoardColor())
+                        Title = "默认板块",
+                        Color = ColorUtil.ToHex(DefaultBoardColor()),
+                        Notes = _state.Notes
                     };
                     _state.Boards.Add(targetBoard);
                 }
                 owner = targetBoard.Notes;
+                boardId = targetBoard.Id;
             }
             else
             {
                 owner = _state.Notes;
+                if (_state.Boards.Count > 0)
+                    boardId = _state.Boards[0].Id;
             }
 
             var canvas = targetBoard == null || ReferenceEquals(targetBoard, _activeBoard) ? ActiveCanvas : null;
@@ -230,61 +270,54 @@ public partial class MainWindow
             var noteWidth = Math.Clamp(210, 140, Math.Max(140, canvasWidth - 8));
             var noteHeight = Math.Clamp(200, 110, Math.Max(110, canvasHeight - 8));
 
-            for (var i = 0; i < result.ImportantNotes.Count; i++)
+            var model = new NoteModel
             {
-                var draft = result.ImportantNotes[i];
-                var offset = i * 24;
-                var model = new NoteModel
-                {
-                    Text = draft.MarkdownContent,
-                    FillColor = _state.Settings.NoteFillColor,
-                    FontColor = _state.Settings.NoteFontColor,
-                    Markdown = true,
-                    Width = noteWidth,
-                    Height = noteHeight,
-                    X = Math.Clamp((canvasWidth - noteWidth) / 2 + offset, 0, Math.Max(0, canvasWidth - noteWidth)),
-                    Y = Math.Clamp((canvasHeight - noteHeight) / 2 + offset, 0, Math.Max(0, canvasHeight - noteHeight))
-                };
-                owner.Add(model);
-                notesAdded++;
+                Text = string.IsNullOrWhiteSpace(item.NoteMarkdown) ? item.Title : item.NoteMarkdown,
+                FillColor = _state.Settings.NoteFillColor,
+                FontColor = _state.Settings.NoteFontColor,
+                Markdown = true,
+                Width = noteWidth,
+                Height = noteHeight,
+                X = Math.Clamp((canvasWidth - noteWidth) / 2, 0, Math.Max(0, canvasWidth - noteWidth)),
+                Y = Math.Clamp((canvasHeight - noteHeight) / 2, 0, Math.Max(0, canvasHeight - noteHeight))
+            };
+            owner.Add(model);
+            noteId = model.Id;
 
-                if (canvas != null && (!IsMultiBoard || ReferenceEquals(targetBoard, _activeBoard)))
-                {
-                    var note = CreateNote(model);
-                    Canvas.SetLeft(note, model.X);
-                    Canvas.SetTop(note, model.Y);
-                    canvas.Children.Add(note);
-                    _notes.Add(note);
-                    AnimateNoteIn(note, i * 40);
-                }
-
-                foreach (var evt in draft.Events)
-                {
-                    _state.ScheduleEvents.Add(new ScheduleEvent
-                    {
-                        NoteId = model.Id,
-                        BoardId = targetBoard?.Id,
-                        Title = evt.Title,
-                        StartAt = evt.StartAt,
-                        HasTime = evt.HasTime,
-                        ReminderMinutes = _state.Settings.AiReminderMinutes,
-                        Notified = false,
-                        Source = "mail"
-                    });
-                    eventsAdded++;
-                }
+            if (canvas != null && (!IsMultiBoard || ReferenceEquals(targetBoard, _activeBoard)))
+            {
+                var note = CreateNote(model);
+                Canvas.SetLeft(note, model.X);
+                Canvas.SetTop(note, model.Y);
+                canvas.Children.Add(note);
+                _notes.Add(note);
+                AnimateNoteIn(note, 0);
             }
         }
 
-        if (result.NewlyProcessedIds.Count > 0 || notesAdded > 0 || eventsAdded > 0)
+        _state.ScheduleEvents.Add(new ScheduleEvent
         {
-            if (IsMultiBoard && !IsBoardOpen) BuildBoardHome();
-            UpdateBoardHeader();
-            UpdateEmptyHint();
-            QueueSave();
-            _assistantWindow?.RefreshSchedule();
-        }
+            NoteId = noteId,
+            BoardId = boardId,
+            Title = item.Title,
+            StartAt = item.StartAt,
+            HasTime = item.HasTime,
+            ReminderMinutes = _state.Settings.AiReminderMinutes,
+            Notified = false,
+            Source = "mail"
+        });
 
-        return (notesAdded, eventsAdded);
+        if (IsMultiBoard && !IsBoardOpen) BuildBoardHome();
+        UpdateBoardHeader();
+        UpdateEmptyHint();
+        QueueSave();
+        _assistantWindow?.RefreshSchedule();
+        ShowToast(addToNote ? $"已加入便签与日程：{item.Title}" : $"已加入日程：{item.Title}");
+    }
+
+    public void DismissMailSchedule(PendingMailSchedule item)
+    {
+        _state.PendingMailSchedules.RemoveAll(p => string.Equals(p.Id, item.Id, StringComparison.OrdinalIgnoreCase));
+        QueueSave();
     }
 }
