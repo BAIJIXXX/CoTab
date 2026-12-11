@@ -614,6 +614,10 @@
                                 <TextBlock Text="数据" Style="{StaticResource SettingsSectionTitle}" />
                                 <Button Content="打开配置与背景图片文件夹" Style="{StaticResource SettingsSecondaryButton}"
                                         HorizontalAlignment="Left" Click="OpenDataFolderButton_Click" />
+                                <Button Content="导出所有便签为 Markdown" Style="{StaticResource SettingsSecondaryButton}"
+                                        HorizontalAlignment="Left" Margin="0,8,0,0" Click="ExportAllMarkdownButton_Click" />
+                                <TextBlock Text="选择保存位置后，会自动创建一个新目录来收纳所有导出的 .md 文件。"
+                                           Style="{StaticResource SettingsCaption}" TextWrapping="Wrap" Margin="0,5,0,0" />
                                 <TextBlock x:Name="AboutText" Text="CoTab 1.0 · 轻量桌面便签板" Style="{StaticResource SettingsCaption}"
                                            Margin="0,14,0,0" />
                                 </StackPanel>

@@ -127,6 +127,25 @@ public static class StateStore
         }
     }
 
+    public static void SyncSharedPrimaryBoard(AppState state)
+    {
+        state.Notes ??= new List<NoteModel>();
+        state.Boards ??= new List<SubBoardModel>();
+        if (state.Boards.Count == 0) return;
+
+        var primary = state.Boards[0];
+        primary.Notes ??= new List<NoteModel>();
+        if (ReferenceEquals(state.Notes, primary.Notes)) return;
+
+        var existingIds = new HashSet<string>(primary.Notes.Select(n => n.Id), StringComparer.OrdinalIgnoreCase);
+        foreach (var note in state.Notes)
+        {
+            if (existingIds.Add(note.Id))
+                primary.Notes.Add(note);
+        }
+        state.Notes = primary.Notes;
+    }
+
     public static void Normalize(AppState state)
     {
         state.Settings ??= new SettingsModel();
@@ -134,6 +153,7 @@ public static class StateStore
         state.Boards ??= new List<SubBoardModel>();
         state.ScheduleEvents ??= new List<ScheduleEvent>();
         state.Window ??= new WindowModel();
+        SyncSharedPrimaryBoard(state);
         state.Version = 2;
 
         var s = state.Settings;

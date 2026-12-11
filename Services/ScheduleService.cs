@@ -63,19 +63,19 @@ public sealed class ScheduleService
         var changed = false;
         var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var note in _state.Notes)
-        {
-            known.Add(note.Id);
-            changed |= SyncNote(note, null);
-        }
-
         foreach (var board in _state.Boards)
         {
             foreach (var note in board.Notes)
             {
-                known.Add(note.Id);
-                changed |= SyncNote(note, board.Id);
+                if (known.Add(note.Id))
+                    changed |= SyncNote(note, board.Id);
             }
+        }
+
+        foreach (var note in _state.Notes)
+        {
+            if (known.Add(note.Id))
+                changed |= SyncNote(note, null);
         }
 
         var removed = _state.ScheduleEvents.RemoveAll(e => !known.Contains(e.NoteId));

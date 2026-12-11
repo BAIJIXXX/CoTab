@@ -1054,6 +1054,21 @@ public partial class MainWindow : Window
     {
         _activeBoard = null;
         var multi = IsMultiBoard;
+        if (multi && _state.Boards.Count == 0)
+        {
+            _state.Boards.Add(new SubBoardModel
+            {
+                Title = "默认板块",
+                Color = ColorUtil.ToHex(DefaultBoardColor()),
+                Notes = _state.Notes
+            });
+            QueueSave();
+        }
+        else if (_state.Boards.Count > 0)
+        {
+            StateStore.SyncSharedPrimaryBoard(_state);
+        }
+
         NotesCanvas.Visibility = multi ? Visibility.Collapsed : Visibility.Visible;
         MultiBoardLayer.Visibility = multi ? Visibility.Visible : Visibility.Collapsed;
         BoardHome.Visibility = multi ? Visibility.Visible : Visibility.Collapsed;
@@ -1563,6 +1578,8 @@ public partial class MainWindow : Window
         if (index < 0) return;
         var wasActive = ReferenceEquals(board, _activeBoard);
         _state.Boards.RemoveAt(index);
+        if (index == 0)
+            _state.Notes = _state.Boards.Count > 0 ? _state.Boards[0].Notes : new List<NoteModel>();
         _schedule.RemoveForBoard(board.Id, out _);
         if (wasActive) _activeBoard = null;
         BuildBoardHome();
@@ -1580,6 +1597,8 @@ public partial class MainWindow : Window
         {
             if (_state.Boards.Contains(board)) return;
             _state.Boards.Insert(Math.Min(index, _state.Boards.Count), board);
+            if (_state.Boards.Count > 0)
+                _state.Notes = _state.Boards[0].Notes;
             BuildBoardHome();
             BuildBoardRail();
             RefreshModeChrome();
@@ -2305,6 +2324,128 @@ public partial class MainWindow : Window
     }
 
     private void OpenDataFolderButton_Click(object sender, RoutedEventArgs e) => StateStore.OpenDataFolder();
+
+    private void ExportAllMarkdownButton_Click(object sender, RoutedEventArgs e)
+    {
+        EndAllEdits();
+        StateStore.SyncSharedPrimaryBoard(_state);
+
+        var groups = new List<(string? SubFolder, List<NoteModel> Notes)>();
+        if (_state.Boards.Count > 1)
+        {
+            foreach (var board in _state.Boards)
+            {
+                if (board.Notes.Count > 0)
+                    groups.Add((SanitizePathSegment(board.Title, "板块"), board.Notes));
+            }
+        }
+        else
+        {
+            var notes = _state.Boards.Count == 1 ? _state.Boards[0].Notes : _state.Notes;
+            if (notes.Count > 0)
+                groups.Add((null, notes));
+        }
+
+        var totalNotes = groups.Sum(g => g.Notes.Count);
+        if (totalNotes == 0)
+        {
+            ShowToast("当前没有可导出的便签");
+            return;
+        }
+
+        var dialog = new OpenFolderDialog
+        {
+            Title = "选择保存位置（将自动创建新目录收纳全部 Markdown 便签）"
+        };
+
+        _suppressAutoHide = true;
+        _autoHideTimer.Stop();
+        bool? result;
+        try
+        {
+            result = dialog.ShowDialog(this);
+        }
+        finally
+        {
+            _suppressAutoHide = false;
+            ScheduleAutoHide(1.2);
+        }
+
+        if (result != true || string.IsNullOrWhiteSpace(dialog.FolderName)) return;
+
+        try
+        {
+            var baseDirName = $"CoTab_Markdown_{DateTime.Now:yyyy-MM-dd_HHmmss}";
+            var exportRoot = Path.Combine(dialog.FolderName, baseDirName);
+            var suffix = 2;
+            while (Directory.Exists(exportRoot))
+            {
+                exportRoot = Path.Combine(dialog.FolderName, $"{baseDirName}_{suffix++}");
+            }
+            Directory.CreateDirectory(exportRoot);
+
+            var utf8NoBom = new UTF8Encoding(false);
+            var exported = 0;
+            var usedSubFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var (subFolder, notes) in groups)
+            {
+                var targetDir = exportRoot;
+                if (!string.IsNullOrWhiteSpace(subFolder))
+                {
+                    var folderName = subFolder;
+                    var folderIndex = 2;
+                    while (!usedSubFolders.Add(folderName))
+                        folderName = $"{subFolder}_{folderIndex++}";
+                    targetDir = Path.Combine(exportRoot, folderName);
+                    Directory.CreateDirectory(targetDir);
+                }
+
+                var usedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (var i = 0; i < notes.Count; i++)
+                {
+                    var note = notes[i];
+                    var stem = SuggestExportFileName(note.Text ?? string.Empty);
+                    var candidate = $"{i + 1:D2}_{stem}";
+                    var fileName = candidate + ".md";
+                    var dup = 2;
+                    while (!usedFiles.Add(fileName))
+                        fileName = $"{candidate}_{dup++}.md";
+
+                    File.WriteAllText(Path.Combine(targetDir, fileName), note.Text ?? string.Empty, utf8NoBom);
+                    exported++;
+                }
+            }
+
+            var openPath = exportRoot;
+            ShowToast($"已导出 {exported} 张便签到 {Path.GetFileName(exportRoot)} · 点击打开", () =>
+            {
+                try
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(openPath)
+                    {
+                        UseShellExecute = true
+                    });
+                }
+                catch
+                {
+                    // ignored
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            ShowToast("批量导出失败：" + ex.Message);
+        }
+    }
+
+    private static string SanitizePathSegment(string? raw, string fallback)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var clean = new string((raw ?? string.Empty).Where(c => !invalid.Contains(c)).ToArray()).Trim().TrimEnd('.');
+        if (string.IsNullOrWhiteSpace(clean)) return fallback;
+        return clean.Length > 40 ? clean[..40].TrimEnd() : clean;
+    }
 
     // ---------------------------------------------------------------- chrome
 
