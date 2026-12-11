@@ -1159,11 +1159,11 @@ public partial class MainWindow : Window
 
         var border = new Border
         {
-            Width = rail ? 42 : 148,
-            Height = rail ? 46 : 92,
+            Width = rail ? 26 : 148,
+            Height = rail ? 82 : 92,
             CornerRadius = cardRadius,
             Margin = rail ? new Thickness(0, 0, 0, 6) : new Thickness(4),
-            Padding = rail ? new Thickness(4, 4, 4, 4) : new Thickness(12, 9, 12, 9),
+            Padding = rail ? new Thickness(2, 6, 2, 6) : new Thickness(12, 9, 12, 9),
             Background = new SolidColorBrush(ColorUtil.WithAlpha(color, rail ? 0.88 : 0.94)),
             BorderBrush = borderBrush,
             BorderThickness = new Thickness(1),
@@ -1174,18 +1174,24 @@ public partial class MainWindow : Window
 
         var grid = new Grid();
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        var displayTitle = string.IsNullOrWhiteSpace(board.Title) ? "未命名板块" : board.Title.Trim();
         var title = new TextBlock
         {
-            Text = string.IsNullOrWhiteSpace(board.Title) ? "未命名板块" : board.Title,
+            Text = rail ? FormatVerticalRailTitle(displayTitle) : displayTitle,
             Foreground = new SolidColorBrush(ink),
             FontWeight = FontWeights.SemiBold,
-            FontSize = rail ? 9.8 : 13,
+            FontSize = rail ? 10.5 : 13,
             TextAlignment = rail ? TextAlignment.Center : TextAlignment.Left,
-            TextWrapping = rail ? TextWrapping.Wrap : TextWrapping.NoWrap,
-            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap,
+            TextTrimming = rail ? TextTrimming.None : TextTrimming.CharacterEllipsis,
             HorizontalAlignment = rail ? HorizontalAlignment.Center : HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center
         };
+        if (rail)
+        {
+            title.LineHeight = 13;
+            title.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+        }
         grid.Children.Add(title);
 
         if (!rail)
@@ -1442,15 +1448,29 @@ public partial class MainWindow : Window
         AnimateBoardNotesIn();
     }
 
+    private static string FormatVerticalRailTitle(string title)
+    {
+        if (title.Length <= 5)
+            return string.Join("\n", title.ToCharArray());
+        return string.Join("\n", title.Take(4)) + "\n…";
+    }
+
     private Border CreateBoardOverlay(SubBoardModel board)
     {
-        var color = ColorUtil.Parse(board.Color, ColorUtil.Parse("#E9E3D5", Colors.White));
+        var color = ResolveBoardDisplayColor(board);
         var ink = BoardInk(color);
+        var themePalette = ThemePresets.For(_state.Settings.Theme);
+        var alpha = themePalette != null
+            ? Math.Clamp(_state.Settings.PanelOpacity * 0.88, 0.52, 0.88)
+            : Math.Clamp(_state.Settings.PanelOpacity * 0.96, 0.55, 0.94);
+        var borderBrush = themePalette != null
+            ? new SolidColorBrush(ColorUtil.WithAlpha(themePalette.EdgeColor, 0.52))
+            : new SolidColorBrush(ColorUtil.WithAlpha(ink, 0.18));
         return new Border
         {
             CornerRadius = BoardSurface.CornerRadius,
-            Background = new SolidColorBrush(ColorUtil.WithAlpha(color, 0.96)),
-            BorderBrush = new SolidColorBrush(ColorUtil.WithAlpha(ink, 0.18)),
+            Background = new SolidColorBrush(ColorUtil.WithAlpha(color, alpha)),
+            BorderBrush = borderBrush,
             BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
