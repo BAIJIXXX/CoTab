@@ -640,7 +640,7 @@ public partial class AssistantWindow : Window
             builder.AppendLine(string.Join("\n", scheduleLines));
         }
 
-        builder.AppendLine("便签里的日程必须使用规范行，不能写“明天下午两点”这类模糊时间。有具体时间写：@日程 2026-12-06 14:30 产品评审会；只有日期写：@日程 2026-12-06 全天 交报告。");
+        builder.AppendLine("便签里的日程必须使用隐形 Markdown 规范标记（渲染后自动隐藏，且程序只认规范标记，避免正文杂乱日期被误抓）：有具体时间写 `<!-- @日程 2026-12-06 14:30 产品评审会 -->`；只有日期写 `<!-- @日程 2026-12-06 全天 交报告 -->`。正文仍可用自然易读的 Markdown 排版。");
         builder.AppendLine($"工具使用规则：创建板块或便签前先调用 get_state；修改或删除便签前先调用 list_notes 找到 note_id；用户没有明确要求修改或删除时不要调用写工具；一次最多执行 {MaxToolRounds} 轮工具。");
         if (!string.IsNullOrWhiteSpace(s.AiSystemPrompt))
         {

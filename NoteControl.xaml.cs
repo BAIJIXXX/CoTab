@@ -92,6 +92,7 @@ public partial class NoteControl : UserControl
     public event EventHandler? DragFinished;
     public event EventHandler? DeleteRequested;
     public event EventHandler<bool>? ExportRequested;
+    public event EventHandler? NormalizeScheduleRequested;
 
     public void Activate()
     {
@@ -191,6 +192,11 @@ public partial class NoteControl : UserControl
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
+    public void RefreshContent()
+    {
+        if (!_editing) RenderContent();
+    }
+
     private void RenderContent()
     {
         var font = ColorUtil.Parse(Model.FontColor);
@@ -262,6 +268,10 @@ public partial class NoteControl : UserControl
         exportMenu.Items.Add(exportTxtItem);
 
         _menu.Items.Add(exportMenu);
+
+        var normalizeScheduleItem = new MenuItem { Header = "AI 整理规范日程" };
+        normalizeScheduleItem.Click += (_, _) => NormalizeScheduleRequested?.Invoke(this, EventArgs.Empty);
+        _menu.Items.Add(normalizeScheduleItem);
 
         _menu.Items.Add(new Separator());
 

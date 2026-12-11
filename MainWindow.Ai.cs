@@ -656,4 +656,81 @@ public partial class MainWindow
         var value = (text ?? string.Empty).Replace('\n', ' ').Trim();
         return value.Length > 120 ? value[..120] + "…" : value;
     }
+
+    private async Task NormalizeNoteScheduleWithAiAsync(NoteControl note)
+    {
+        if (note.IsEditing) note.EndEdit();
+        var rawText = note.Model.Text ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(rawText))
+        {
+            ShowToast("这张便签是空的，无需整理日程");
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_state.Settings.AiApiKey) || string.IsNullOrWhiteSpace(_state.Settings.AiModel))
+        {
+            ShowToast("请先在 AI 助手设置中填写 API Key 和模型");
+            return;
+        }
+
+        ShowToast("正在用 AI 提取隐形规范日程…");
+        var baseText = System.Text.RegularExpressions.Regex
+            .Replace(rawText, @"(?m)^\s*<!--\s*(?:@|＠)日程\b.*?-->\s*\r?\n?", string.Empty)
+            .TrimEnd();
+
+        var systemPrompt =
+            "你是便签日程规范化工具。请从给定便签中提取所有**真实且尚未过期**的日程/截止节点，严格按以下隐形 Markdown 注释格式每行输出一条：\n" +
+            "有具体时间：<!-- @日程 YYYY-MM-DD HH:mm 简明标题 -->\n" +
+            "全天/仅日期：<!-- @日程 YYYY-MM-DD 全天 简明标题 -->\n" +
+            "规则：\n" +
+            "1. 只输出这些 `<!-- @日程 ... -->` 行，不要输出任何其他解释文字、代码块或原文。\n" +
+            "2. 标题要带上课程名或事项主体（不要只写“考试时间”“查询截止”）。\n" +
+            "3. 周标题（如“第 15 周 · 12.14–12.20”）和已过期日期不要提取。\n" +
+            "4. 若没有任何未过期日程，只输出：NONE";
+
+        var userPrompt = $"当前时间：{DateTimeOffset.Now:yyyy-MM-dd HH:mm zzz}\n\n便签原文：\n{baseText}";
+
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+            var completion = await AiClient.CompleteAsync(
+                _state.Settings,
+                new[]
+                {
+                    new AiClient.Message { Role = "system", Content = systemPrompt },
+                    AiClient.Message.User(userPrompt)
+                },
+                tools: null,
+                cts.Token);
+
+            var lines = (completion.Content ?? string.Empty)
+                .Replace("\r\n", "\n")
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Select(l => l.Trim())
+                .Where(l => l.StartsWith("<!--", StringComparison.Ordinal) && l.EndsWith("-->", StringComparison.Ordinal))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (lines.Count == 0)
+            {
+                ShowToast("未识别到需要加入的未过期日程");
+                return;
+            }
+
+            note.Model.Markdown = true;
+            note.Model.Text = string.IsNullOrWhiteSpace(baseText)
+                ? string.Join("\n", lines)
+                : baseText + "\n\n" + string.Join("\n", lines);
+            note.RefreshContent();
+
+            _schedule.SyncAll();
+            QueueSave();
+            _assistantWindow?.RefreshSchedule();
+            ShowToast($"已写入 {lines.Count} 条隐形规范日程（渲染自动隐藏）");
+        }
+        catch (Exception ex)
+        {
+            StateStore.Log("AI 规范化便签日程失败: " + ex);
+            ShowToast("AI 整理日程失败：" + ex.Message);
+        }
+    }
 }

@@ -67,14 +67,17 @@ public static class ScheduleExtractor
         @"提前\s*(?<n>\d{1,3})\s*(?<unit>分钟|分|小时|钟头)",
         RegexOptions.Compiled);
 
-    // Canonical line used by the assistant and by users who want deterministic
-    // parsing:
+    // Canonical line or invisible Markdown HTML comment syntax:
+    //   <!-- @日程 2026-12-06 14:30 产品评审会 -->
+    //   <!-- @日程 2026-12-06 全天 交报告 -->
     //   @日程 2026-12-06 14:30 产品评审会
-    //   @日程 2026-12-06 全天 交报告
-    // It intentionally requires an ISO-like date so natural-language parsing
-    // never has to guess how the AI phrased its output.
+    // Hidden comments render invisibly in Markdown while staying 100% deterministic.
+    private static readonly Regex HiddenCanonicalEvent = new(
+        @"<!--\s*(?:@|＠)日程\s*[:：]?\s*(?<y>\d{4})\s*[-/.]\s*(?<m>\d{1,2})\s*[-/.]\s*(?<d>\d{1,2})\s*[日号]?(?:\s+(?<hh>\d{1,2})\s*[:：]\s*(?<mm>\d{2}))?(?:\s+(?<allday>全天))?\s+(?<title>.+?)\s*-->",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
     private static readonly Regex CanonicalEvent = new(
-        @"^\s*(?:(?:[-*+•])\s+)?(?:@|＠)?\s*日程\s*[:：]?\s*(?<y>\d{4})\s*[-/.]\s*(?<m>\d{1,2})\s*[-/.]\s*(?<d>\d{1,2})\s*[日号]?(?:\s+(?<hh>\d{1,2})\s*[:：]\s*(?<mm>\d{2}))?(?:\s+(?<allday>全天))?\s+(?<title>.+)$",
+        @"^\s*(?:(?:[-*+•])\s+)?(?:@|＠)日程\s*[:：]?\s*(?<y>\d{4})\s*[-/.]\s*(?<m>\d{1,2})\s*[-/.]\s*(?<d>\d{1,2})\s*[日号]?(?:\s+(?<hh>\d{1,2})\s*[:：]\s*(?<mm>\d{2}))?(?:\s+(?<allday>全天))?\s+(?<title>.+)$",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     private static readonly Regex DirectivePrefix = new(
@@ -99,6 +102,30 @@ public static class ScheduleExtractor
         if (string.IsNullOrWhiteSpace(text)) return drafts;
         if (text.Length > 20_000) text = text[..20_000];
 
+        // Pass 1: Extract explicit canonical markers (<!-- @日程 ... --> or @日程 ...).
+        // If a note contains any canonical schedule markers, trust them exclusively so
+        // prose dates in the rest of the note never create false-positive schedules.
+        var hasCanonicalMarker = false;
+        foreach (Match hm in HiddenCanonicalEvent.Matches(text))
+        {
+            hasCanonicalMarker = true;
+            TryAddCanonicalMatch(hm, hm.Value, now, defaultReminderMinutes, drafts);
+        }
+
+        foreach (var raw in text.Split('\n'))
+        {
+            var cleaned = CleanLine(raw);
+            if (cleaned.Length < 2 || cleaned.Length > 260) continue;
+            var cm = CanonicalEvent.Match(cleaned);
+            if (!cm.Success) continue;
+            hasCanonicalMarker = true;
+            TryAddCanonicalMatch(cm, cleaned, now, defaultReminderMinutes, drafts);
+        }
+
+        if (hasCanonicalMarker)
+            return drafts.OrderBy(d => d.StartAt).Take(24).ToList();
+
+        // Pass 2: Fallback heuristic extraction for hand-written notes without canonical markers.
         string? noteHeading = null;
         foreach (var raw in text.Split('\n'))
         {
@@ -121,45 +148,6 @@ public static class ScheduleExtractor
 
             var line = CleanLine(raw);
             if (line.Length < 2 || line.Length > 260) continue;
-
-            var canonical = CanonicalEvent.Match(line);
-            if (canonical.Success &&
-                int.TryParse(canonical.Groups["y"].Value, out var cy) &&
-                int.TryParse(canonical.Groups["m"].Value, out var cmo) &&
-                int.TryParse(canonical.Groups["d"].Value, out var cd))
-            {
-                var canonicalDate = SafeDate(cy, cmo, cd);
-                if (canonicalDate is null) continue;
-
-                var hasTime = false;
-                var hour = 9;
-                var minute = 0;
-                if (canonical.Groups["hh"].Success &&
-                    int.TryParse(canonical.Groups["hh"].Value, out var ch) &&
-                    int.TryParse(canonical.Groups["mm"].Value, out var cmin) &&
-                    ch is >= 0 and <= 23 && cmin is >= 0 and <= 59)
-                {
-                    hour = ch;
-                    minute = cmin;
-                    hasTime = true;
-                }
-
-                var canonicalLocal = new DateTime(canonicalDate.Value.Year, canonicalDate.Value.Month,
-                    canonicalDate.Value.Day, hour, minute, 0, DateTimeKind.Local);
-                var canonicalStart = new DateTimeOffset(canonicalLocal);
-                if (canonicalStart < now.AddDays(-1) || canonicalStart > now.AddYears(5)) continue;
-
-                var canonicalTitle = canonical.Groups["title"].Value.Trim();
-                canonicalTitle = TitleReminderTail.Replace(canonicalTitle, string.Empty, 1).Trim();
-                canonicalTitle = canonicalTitle.Trim(' ', '-', '*', '>', '#', '•', '·', '\t', ':', '：');
-                if (canonicalTitle.Length == 0) canonicalTitle = "日程";
-                if (canonicalTitle.Length > 100) canonicalTitle = canonicalTitle[..100].Trim();
-
-                if (!drafts.Any(d => d.StartAt == canonicalStart && d.Title == canonicalTitle))
-                    drafts.Add(new Draft(canonicalTitle, canonicalStart,
-                        ParseReminderMinutes(line, defaultReminderMinutes), hasTime));
-                continue;
-            }
 
             // Support multiple semicolon-separated schedule clauses on one line
             // (e.g. "缓考申请截止:2027-01-09；补考申请截止:2027-02-14；补考:2027-02-17 至 02-21").
@@ -190,6 +178,46 @@ public static class ScheduleExtractor
         }
 
         return drafts.OrderBy(d => d.StartAt).Take(24).ToList();
+    }
+
+    private static void TryAddCanonicalMatch(Match match, string sourceLine, DateTimeOffset now,
+        int defaultReminderMinutes, List<Draft> drafts)
+    {
+        if (!int.TryParse(match.Groups["y"].Value, out var cy) ||
+            !int.TryParse(match.Groups["m"].Value, out var cmo) ||
+            !int.TryParse(match.Groups["d"].Value, out var cd))
+            return;
+
+        var canonicalDate = SafeDate(cy, cmo, cd);
+        if (canonicalDate is null) return;
+
+        var hasTime = false;
+        var hour = 9;
+        var minute = 0;
+        if (match.Groups["hh"].Success &&
+            int.TryParse(match.Groups["hh"].Value, out var ch) &&
+            int.TryParse(match.Groups["mm"].Value, out var cmin) &&
+            ch is >= 0 and <= 23 && cmin is >= 0 and <= 59)
+        {
+            hour = ch;
+            minute = cmin;
+            hasTime = true;
+        }
+
+        var canonicalLocal = new DateTime(canonicalDate.Value.Year, canonicalDate.Value.Month,
+            canonicalDate.Value.Day, hour, minute, 0, DateTimeKind.Local);
+        var canonicalStart = new DateTimeOffset(canonicalLocal);
+        if (canonicalStart < now.AddDays(-1) || canonicalStart > now.AddYears(5)) return;
+
+        var canonicalTitle = match.Groups["title"].Value.Trim();
+        canonicalTitle = TitleReminderTail.Replace(canonicalTitle, string.Empty, 1).Trim();
+        canonicalTitle = canonicalTitle.Trim(' ', '-', '*', '>', '#', '•', '·', '\t', ':', '：');
+        if (canonicalTitle.Length == 0) canonicalTitle = "日程";
+        if (canonicalTitle.Length > 100) canonicalTitle = canonicalTitle[..100].Trim();
+
+        if (!drafts.Any(d => d.StartAt == canonicalStart && d.Title == canonicalTitle))
+            drafts.Add(new Draft(canonicalTitle, canonicalStart,
+                ParseReminderMinutes(sourceLine, defaultReminderMinutes), hasTime));
     }
 
     public static bool LooksTemporal(string text)

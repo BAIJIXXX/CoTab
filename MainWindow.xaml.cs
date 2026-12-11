@@ -701,6 +701,7 @@ public partial class MainWindow : Window
         note.DragFinished += (_, _) => FinishNoteDrag(note);
         note.DeleteRequested += (_, _) => RequestDelete(note);
         note.ExportRequested += (_, isMarkdown) => ExportNote(note, isMarkdown);
+        note.NormalizeScheduleRequested += (_, _) => _ = NormalizeNoteScheduleWithAiAsync(note);
         note.Activated += (_, _) => { };
 
         note.ContextMenuOpening += (_, _) =>

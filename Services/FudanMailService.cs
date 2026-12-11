@@ -171,6 +171,12 @@ public static class FudanMailService
                 if (!string.IsNullOrWhiteSpace(analysis.Reason))
                     sb.AppendLine($"\n> 来源邮件：{from}（{analysis.Reason.Trim()}）");
 
+                var canonicalTime = evt.HasTime
+                    ? evt.StartAt.ToString("yyyy-MM-dd HH:mm")
+                    : $"{evt.StartAt:yyyy-MM-dd} 全天";
+                var canonicalTitle = string.IsNullOrWhiteSpace(evt.Title) ? heading : evt.Title.Trim();
+                sb.AppendLine($"\n<!-- @日程 {canonicalTime} {canonicalTitle} -->");
+
                 result.PendingSchedules.Add(new PendingMailSchedule
                 {
                     MailKey = mailKey,

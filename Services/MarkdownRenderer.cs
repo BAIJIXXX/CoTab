@@ -18,6 +18,48 @@ public static class MarkdownRenderer
     private static readonly Regex ListRegex = new(@"^(\s*)([-*+]|\d+[.)])\s+(.*)$", RegexOptions.Compiled);
     private static readonly Regex TaskRegex = new(@"^\[([ xX])\]\s+(.*)$", RegexOptions.Compiled);
     private static readonly Regex RuleRegex = new(@"^\s*((\*\s*){3,}|(-\s*){3,}|(_\s*){3,})$", RegexOptions.Compiled);
+    private static readonly Regex HtmlCommentRegex = new(@"<!--.*?-->", RegexOptions.Compiled);
+    private static readonly Regex InlineScheduleDirectiveRegex = new(
+        @"^(\s*(?:(?:[-*+•])\s+)?)(?:@|＠)日程\s*[:：]?\s*",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    private static string[] PreprocessHiddenMarkers(string markdown)
+    {
+        var rawLines = markdown.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        var result = new List<string>(rawLines.Length);
+        var inCodeFence = false;
+
+        foreach (var raw in rawLines)
+        {
+            if (raw.TrimStart().StartsWith("```", StringComparison.Ordinal))
+            {
+                inCodeFence = !inCodeFence;
+                result.Add(raw);
+                continue;
+            }
+
+            if (inCodeFence)
+            {
+                result.Add(raw);
+                continue;
+            }
+
+            // Drop lines that only contain HTML comments (such as hidden <!-- @日程 ... --> tags)
+            // so they leave no blank gap in the rendered sticky note.
+            if (raw.Contains("<!--", StringComparison.Ordinal))
+            {
+                var stripped = HtmlCommentRegex.Replace(raw, string.Empty);
+                if (string.IsNullOrWhiteSpace(stripped))
+                    continue;
+                result.Add(InlineScheduleDirectiveRegex.Replace(stripped, "$1"));
+                continue;
+            }
+
+            result.Add(InlineScheduleDirectiveRegex.Replace(raw, "$1"));
+        }
+
+        return result.ToArray();
+    }
 
     public static StackPanel Build(string markdown, Color foreground, Color fill, double fontSize = 12.5, FontFamily? fontFamily = null)
     {
@@ -32,7 +74,7 @@ public static class MarkdownRenderer
         ruleBrush.Freeze();
 
         var panel = new StackPanel { IsHitTestVisible = false };
-        var lines = markdown.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        var lines = PreprocessHiddenMarkers(markdown);
         var paragraph = new List<string>();
         var i = 0;
 
