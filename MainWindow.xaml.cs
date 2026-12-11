@@ -689,6 +689,7 @@ public partial class MainWindow : Window
         {
             _autoHideTimer.Stop();
             UpdateTrashHighlight(note);
+            UpdateRailDropHighlight();
         };
         note.DragFinished += (_, _) => FinishNoteDrag(note);
         note.DeleteRequested += (_, _) => RequestDelete(note);
@@ -1140,19 +1141,31 @@ public partial class MainWindow : Window
         SidebarToggleButton.IsEnabled = otherCount > 0;
     }
 
+    private Border? _hoveredRailCard;
+    private Brush? _hoveredRailSavedBorder;
+    private Thickness _hoveredRailSavedThickness;
+
     private Border CreateBoardCard(SubBoardModel board, bool rail)
     {
-        var color = ColorUtil.Parse(board.Color, ColorUtil.Parse("#E9E3D5", Colors.White));
+        var color = ResolveBoardDisplayColor(board);
         var ink = BoardInk(color);
+        var themePalette = ThemePresets.For(_state.Settings.Theme);
+        var cardRadius = themePalette != null
+            ? new CornerRadius(rail ? 4 : 6)
+            : new CornerRadius(rail ? 6 : 10);
+        var borderBrush = themePalette != null
+            ? new SolidColorBrush(ColorUtil.WithAlpha(themePalette.EdgeColor, rail ? 0.42 : 0.48))
+            : new SolidColorBrush(ColorUtil.WithAlpha(ink, 0.16));
+
         var border = new Border
         {
-            Width = rail ? 64 : 148,
-            Height = rail ? 50 : 92,
-            CornerRadius = new CornerRadius(rail ? 7 : 10),
-            Margin = rail ? new Thickness(0, 0, 0, 7) : new Thickness(4),
-            Padding = rail ? new Thickness(7, 5, 7, 5) : new Thickness(12, 9, 12, 9),
-            Background = new SolidColorBrush(ColorUtil.WithAlpha(color, rail ? 0.9 : 0.95)),
-            BorderBrush = new SolidColorBrush(ColorUtil.WithAlpha(ink, 0.16)),
+            Width = rail ? 42 : 148,
+            Height = rail ? 46 : 92,
+            CornerRadius = cardRadius,
+            Margin = rail ? new Thickness(0, 0, 0, 6) : new Thickness(4),
+            Padding = rail ? new Thickness(4, 4, 4, 4) : new Thickness(12, 9, 12, 9),
+            Background = new SolidColorBrush(ColorUtil.WithAlpha(color, rail ? 0.88 : 0.94)),
+            BorderBrush = borderBrush,
             BorderThickness = new Thickness(1),
             Cursor = Cursors.Hand,
             ToolTip = board.Title,
@@ -1166,8 +1179,11 @@ public partial class MainWindow : Window
             Text = string.IsNullOrWhiteSpace(board.Title) ? "未命名板块" : board.Title,
             Foreground = new SolidColorBrush(ink),
             FontWeight = FontWeights.SemiBold,
-            FontSize = rail ? 10.5 : 13,
+            FontSize = rail ? 9.8 : 13,
+            TextAlignment = rail ? TextAlignment.Center : TextAlignment.Left,
+            TextWrapping = rail ? TextWrapping.Wrap : TextWrapping.NoWrap,
             TextTrimming = TextTrimming.CharacterEllipsis,
+            HorizontalAlignment = rail ? HorizontalAlignment.Center : HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center
         };
         grid.Children.Add(title);
@@ -1233,7 +1249,33 @@ public partial class MainWindow : Window
     private Color DefaultBoardColor()
     {
         var panel = ColorUtil.Parse(_state.Settings.PanelColor, Colors.White);
-        return ColorUtil.Blend(panel, Colors.Black, 0.14);
+        var darkPanel = ColorUtil.Luminance(panel) < 0.45;
+        if (darkPanel)
+            return ColorUtil.Blend(panel, Colors.White, 0.16);
+        if (panel.R >= 245 && panel.G >= 245 && panel.B >= 245)
+            return Color.FromRgb(248, 246, 240);
+        return ColorUtil.Blend(panel, Colors.White, 0.35);
+    }
+
+    private Color ResolveBoardDisplayColor(SubBoardModel board)
+    {
+        var fallback = DefaultBoardColor();
+        var raw = ColorUtil.Parse(board.Color, fallback);
+        var panel = ColorUtil.Parse(_state.Settings.PanelColor, Colors.White);
+        var darkPanel = ColorUtil.Luminance(panel) < 0.45;
+
+        // Keep boards slightly brighter than the backdrop and harmonious with the active theme.
+        if (darkPanel)
+        {
+            // On dark themes (e.g. ClosureTerminal), lift dark board colors slightly and
+            // soften overly bright legacy beige colors so they blend with the terminal aesthetic.
+            var lum = ColorUtil.Luminance(raw);
+            if (lum < 0.10) return ColorUtil.Blend(raw, Colors.White, 0.16);
+            if (lum > 0.65) return ColorUtil.Blend(panel, Colors.White, 0.18);
+            return ColorUtil.Blend(raw, Colors.White, 0.10);
+        }
+
+        return ColorUtil.Blend(raw, Colors.White, 0.18);
     }
 
     private void OpenBoard(SubBoardModel board)
@@ -1642,11 +1684,19 @@ public partial class MainWindow : Window
             return;
         }
 
-        var color = ColorUtil.Parse(_activeBoard.Color, ColorUtil.Parse("#E9E3D5", Colors.White));
+        var color = ResolveBoardDisplayColor(_activeBoard);
         var ink = BoardInk(color);
-        var alpha = Math.Clamp(_state.Settings.PanelOpacity * 0.96, 0.55, 0.94);
+        var themePalette = ThemePresets.For(_state.Settings.Theme);
+        var alpha = themePalette != null
+            ? Math.Clamp(_state.Settings.PanelOpacity * 0.88, 0.52, 0.88)
+            : Math.Clamp(_state.Settings.PanelOpacity * 0.96, 0.55, 0.94);
         BoardSurface.Background = new SolidColorBrush(ColorUtil.WithAlpha(color, alpha));
-        BoardSurface.BorderBrush = new SolidColorBrush(ColorUtil.WithAlpha(ink, 0.18));
+        BoardSurface.BorderBrush = themePalette != null
+            ? new SolidColorBrush(ColorUtil.WithAlpha(themePalette.EdgeColor, 0.52))
+            : new SolidColorBrush(ColorUtil.WithAlpha(ink, 0.18));
+        BoardSurface.CornerRadius = themePalette != null
+            ? new CornerRadius(6)
+            : (Application.Current?.TryFindResource("PanelCornerRadius") as CornerRadius? ?? new CornerRadius(12));
         BoardTitleText.Foreground = new SolidColorBrush(ink);
         BoardNoteCountText.Foreground = new SolidColorBrush(ColorUtil.WithAlpha(ink, 0.6));
         BoardEmptyTitle.Foreground = new SolidColorBrush(ink);
@@ -1930,10 +1980,115 @@ public partial class MainWindow : Window
         ShowToast(settings.AutoHide ? "已开启自动收起" : "已关闭自动收起");
     }
 
+    private (Border Card, SubBoardModel Board)? FindHoveredRailBoard()
+    {
+        if (!IsBoardOpen || BoardsRailScroll.Visibility != Visibility.Visible) return null;
+        foreach (var card in BoardsRailPanel.Children.OfType<Border>())
+        {
+            if (card.Tag is not string boardId) continue;
+            try
+            {
+                var p = Mouse.GetPosition(card);
+                if (p.X >= 0 && p.Y >= 0 && p.X <= card.ActualWidth && p.Y <= card.ActualHeight)
+                {
+                    var board = _state.Boards.FirstOrDefault(b =>
+                        string.Equals(b.Id, boardId, StringComparison.OrdinalIgnoreCase) &&
+                        !ReferenceEquals(b, _activeBoard));
+                    if (board != null) return (card, board);
+                }
+            }
+            catch
+            {
+                // ignored
+            }
+        }
+        return null;
+    }
+
+    private void UpdateRailDropHighlight()
+    {
+        var hit = FindHoveredRailBoard();
+        if (ReferenceEquals(hit?.Card, _hoveredRailCard)) return;
+
+        ResetRailDropHighlight();
+        if (hit is not { Card: var card }) return;
+
+        _hoveredRailCard = card;
+        _hoveredRailSavedBorder = card.BorderBrush;
+        _hoveredRailSavedThickness = card.BorderThickness;
+        var accent = Application.Current?.TryFindResource("AccentBrush") as Brush
+            ?? new SolidColorBrush(Color.FromRgb(0xFF, 0xD6, 0x6B));
+        card.BorderBrush = accent;
+        card.BorderThickness = new Thickness(2);
+    }
+
+    private void ResetRailDropHighlight()
+    {
+        if (_hoveredRailCard == null) return;
+        _hoveredRailCard.BorderBrush = _hoveredRailSavedBorder ?? Brushes.Transparent;
+        _hoveredRailCard.BorderThickness = _hoveredRailSavedThickness;
+        _hoveredRailCard = null;
+        _hoveredRailSavedBorder = null;
+    }
+
+    private void MoveNoteToBoard(NoteControl note, SubBoardModel targetBoard)
+    {
+        var sourceBoard = _activeBoard;
+        if (sourceBoard == null || ReferenceEquals(sourceBoard, targetBoard)) return;
+        if (!_notes.Remove(note)) return;
+        if (note.IsEditing) note.EndEdit();
+        (note.Parent as Canvas)?.Children.Remove(note);
+
+        var model = note.Model;
+        sourceBoard.Notes.Remove(model);
+        targetBoard.Notes.Add(model);
+
+        foreach (var evt in _state.ScheduleEvents.Where(e =>
+                     string.Equals(e.NoteId, model.Id, StringComparison.OrdinalIgnoreCase)))
+        {
+            evt.BoardId = targetBoard.Id;
+        }
+
+        StateStore.SyncSharedPrimaryBoard(_state);
+        BuildBoardRail();
+        UpdateBoardHeader();
+        UpdateEmptyHint();
+        QueueSave();
+        _assistantWindow?.RefreshSchedule();
+
+        ShowToast($"已移至「{targetBoard.Title}」· 点击撤销", () =>
+        {
+            if (!targetBoard.Notes.Remove(model)) return;
+            sourceBoard.Notes.Add(model);
+            foreach (var evt in _state.ScheduleEvents.Where(e =>
+                         string.Equals(e.NoteId, model.Id, StringComparison.OrdinalIgnoreCase)))
+            {
+                evt.BoardId = sourceBoard.Id;
+            }
+            StateStore.SyncSharedPrimaryBoard(_state);
+            if (ReferenceEquals(_activeBoard, sourceBoard))
+                ReloadNotes();
+            BuildBoardRail();
+            UpdateBoardHeader();
+            UpdateEmptyHint();
+            QueueSave();
+            _assistantWindow?.RefreshSchedule();
+        });
+    }
+
     private void FinishNoteDrag(NoteControl note)
     {
+        var targetRail = FindHoveredRailBoard();
+        ResetRailDropHighlight();
         var over = IsOverTrash(note);
         ResetTrashVisual();
+
+        if (targetRail is { Board: var targetBoard })
+        {
+            MoveNoteToBoard(note, targetBoard);
+            return;
+        }
+
         if (!over) return;
         RequestDelete(note);
     }
